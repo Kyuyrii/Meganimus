@@ -24,7 +24,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "5.8" + __package_type__
+__version__ = "6.0" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_ID = "io.github.kyuyrii.meganimus"
@@ -2221,7 +2221,17 @@ class ShortcutManager(QDialog):
             for f in folder_path.glob("*.desktop"):
                 if self.is_meganimus_desktop(f):
                     stem = f.stem
-                    if stem.startswith(f"{APP_ID}-"):
+                    if stem.startswith(f"{APP_ID}."):
+                        safe_name = stem.replace(f"{APP_ID}.", "", 1)
+                    elif stem.startswith("umu-run_umu-run."):
+                        safe_name = stem.replace("umu-run_umu-run.", "", 1)
+                    elif stem.startswith("winehq-stable_winehq-stable."):
+                        safe_name = stem.replace("winehq-stable_winehq-stable.", "", 1)
+                    elif stem.startswith("org.winehq.Wine."):
+                        safe_name = stem.replace("org.winehq.Wine.", "", 1)
+                    elif stem.startswith("org.openwinecomponents.umu.umu-launcher."):
+                        safe_name = stem.replace("org.openwinecomponents.umu.umu-launcher.", "", 1)
+                    elif stem.startswith(f"{APP_ID}-"):
                         safe_name = stem.replace(f"{APP_ID}-", "", 1)
                     elif stem.startswith("meganimus-"):
                         safe_name = stem.replace("meganimus-", "", 1)
@@ -2289,8 +2299,34 @@ class ShortcutManager(QDialog):
         if not file_path.exists() or file_path.suffix != ".desktop":
             return False
 
-        return (file_path.stem.startswith(f"{APP_ID}-") or
-                file_path.stem.startswith("meganimus-"))
+        stem = file_path.stem
+
+        # Main pattern is recognized by name only
+        if stem.startswith(f"{APP_ID}."):
+            return True
+
+        # Legacy patterns are recognized by name only
+        if (stem.startswith(f"{APP_ID}-") or
+                stem.startswith("meganimus-")):
+            return True
+
+        # Alternative patterns require the essence keyword as validation
+        alternative_prefixes = (
+            "umu-run_umu-run.",
+            "winehq-stable_winehq-stable.",
+            "org.winehq.Wine.",
+            "org.openwinecomponents.umu.umu-launcher.",
+        )
+        if stem.startswith(alternative_prefixes):
+            try:
+                content = file_path.read_text(encoding="utf-8")
+                for line in content.splitlines():
+                    if line.strip() == "Keywords=gaming;essence;":
+                        return True
+            except Exception:
+                return False
+
+        return False
 
     def load_essences(self) -> dict:
         essences = {}
@@ -2386,13 +2422,12 @@ class ShortcutManager(QDialog):
         if not folder.exists():
             return
 
-        for pattern in (f"{APP_ID}-*.desktop", "meganimus-*.desktop"):
-            for f in folder.glob(pattern):
-                try:
-                    if self.is_meganimus_desktop(f):
-                        f.unlink()
-                except Exception as e:
-                    print(f"[Meganimus]: Error removing {f}: {e}")
+        for f in folder.glob("*.desktop"):
+            try:
+                if self.is_meganimus_desktop(f):
+                    f.unlink()
+            except Exception as e:
+                print(f"[Meganimus]: Error removing {f}: {e}")
 
     def update_and_apply(self):
         desktop_dir = Path(self.desktop_dir_input.text().strip())
@@ -2442,10 +2477,6 @@ class ShortcutManager(QDialog):
         for name, cb in self.checkbox_widgets["menu"].items():
             checked = cb.isChecked()
             self.create_desktop_file(name, checked, applications_dir)
-
-        # Set executable permissions
-        os.system(f'chmod +x "{desktop_dir}/"{APP_ID}-*.desktop 2>/dev/null')
-        os.system(f'chmod +x "{applications_dir}/"{APP_ID}-*.desktop 2>/dev/null')
 
         # Rebuild checkboxes to reflect new state on disk
         self.build_tab_checkboxes("desktop")
@@ -2556,12 +2587,25 @@ class ShortcutManager(QDialog):
 
         game_line = " ".join(cmd_parts)
 
-        desktop_file = folder / f"{APP_ID}-{safe_name}.desktop"
+        # Choose .desktop filename according to executor and package type
+        if executor == "UMU" and executor_package_type == "Snap":
+            desktop_filename = f"umu-run_umu-run.{safe_name}.desktop"
+        elif executor == "Wine" and executor_package_type == "Snap":
+            desktop_filename = f"winehq-stable_winehq-stable.{safe_name}.desktop"
+        elif executor == "Wine" and executor_package_type == "Flatpak":
+            desktop_filename = f"org.winehq.Wine.{safe_name}.desktop"
+        elif executor == "UMU" and executor_package_type == "Flatpak":
+            desktop_filename = f"org.openwinecomponents.umu.umu-launcher.{safe_name}.desktop"
+        else:
+            desktop_filename = f"{APP_ID}.{safe_name}.desktop"
+
+        desktop_file = folder / desktop_filename
+
         gui_path = essence_data.get("gui_path", "")
         if not gui_path or not Path(gui_path).exists():
             gui_path = "applications-games"
 
-        # Start building content lines
+        # Build content lines
         content_lines = [
             "[Desktop Entry]",
             f"Name={name}",
@@ -2579,11 +2623,12 @@ class ShortcutManager(QDialog):
         if executor in ["Wine", "UMU"]:
             game_dir = str(Path(game_path).parent)
             content_lines.insert(3, f"Path={game_dir}")
-            content_lines.insert(4, f"StartupWMClass={os.path.basename(game_path)}")
+            content_lines.insert(4, f"StartupWMClass={os.path.basename(game_path).lower()}")
 
         try:
             with open(desktop_file, "w", encoding="utf-8") as f:
                 f.write("\n".join(content_lines) + "\n")
+            desktop_file.chmod(0o755)
         except Exception as e:
             print(f"[Meganimus]: Error creating {desktop_file}: {e}")
 

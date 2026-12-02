@@ -30,10 +30,10 @@
     </p>
   </description>
   <releases>
-    <release version="5.8" date="2026-11-26">
+    <release version="6.0" date="2026-12-02">
       <description>
         <ul>
-          <li>Replacing the .local folder selection with .local/share/applications</li>
+          <li>The naming convention for .desktop files has been changed so that the name and icon are linked to the window; this only applies to the Wine and UMU executors.</li>
         </ul>
       </description>
     </release>
