@@ -30,6 +30,13 @@
     </p>
   </description>
   <releases>
+    <release version="9.0" date="2026-12-05">
+      <description>
+        <ul>
+          <li>python3-requests replaced by urllib.</li>
+        </ul>
+      </description>
+    </release>
     <release version="8.0" date="2026-12-05">
       <description>
         <ul>
@@ -47,7 +54,7 @@
   </branding>
   <screenshots>
     <screenshot type="default">
-      <image width="1568" height="900">https://raw.githubusercontent.com/Kyuyrii/Meganimus/b49e2ad7989354d6022b4bc1fa94d6d8fd0e2121/metainfo/Meganimus_Lubuntu_KvArcDark.png</image>
+      <image width="1568" height="900">https://raw.githubusercontent.com/Kyuyrii/Meganimus/b9510136bd8565f670c9776e3a0d39ee06b64b86/metainfo/Meganimus_Lubuntu_KvArcDark.png</image>
       <caption>Meganimus on Lubuntu</caption>
     </screenshot>
   </screenshots>

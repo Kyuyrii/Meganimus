@@ -9,12 +9,14 @@ import tomllib
 import json
 import subprocess
 import shutil
-import requests
 import re
 from pathlib import Path
 from functools import partial
 import ast
 import qtawesome as qta
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 if os.environ.get("SNAP"):
     __package_type__ = " [Snap]"
@@ -25,7 +27,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "8.0" + __package_type__
+__version__ = "9.0" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_ID = "io.github.kyuyrii.meganimus"
@@ -163,7 +165,7 @@ try:
     from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QListWidget, QPushButton, QMessageBox, QToolBar, QDialog, QGridLayout, QLabel,
     QLineEdit, QHBoxLayout, QFileDialog, QComboBox, QCheckBox, QListWidgetItem, QStyleFactory, QButtonGroup, QSplitter, QScrollArea,
     QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QMenu, QListView, QSpinBox, QTextEdit, QProgressDialog, QTabWidget)
-    from PySide6.QtCore import Qt, QThread, Signal, QSize, QEvent, QTranslator, QLibraryInfo
+    from PySide6.QtCore import Qt, QThread, Signal, QSize, QEvent, QTranslator, QLibraryInfo, QProcess
     from PySide6.QtGui import QAction, QIcon, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
     print("[Meganimus]: PySide6 loaded")
@@ -591,7 +593,7 @@ class SettingsDialog(QDialog):
         }
         url = urls.get(executor_name)
         if url:
-            subprocess.Popen(['xdg-open', url])
+            QProcess.startDetached("xdg-open", [url])
 
     def _on_package_type_changed(self, executor_name, path_input, browse_btn, default_commands, index):
         package = self.executor_widgets[executor_name]["package_combo"].currentText()
@@ -3208,7 +3210,7 @@ class Meganimus(QMainWindow):
         if chosen_path == "meganimus_dir":
             path = meganimus_dir
             if path and path.exists():
-                subprocess.run(["xdg-open", str(path)])
+                QProcess.startDetached("xdg-open", [str(path)])
             return
 
         essence_name = self.get_selected_essence()
@@ -3228,7 +3230,7 @@ class Meganimus(QMainWindow):
             path = Path(game_path).parent if game_path else None
 
         if path and path.exists():
-            subprocess.run(["xdg-open", str(path)])
+            QProcess.startDetached("xdg-open", [str(path)])
         else:
             QMessageBox.critical(
                 self,
@@ -3260,11 +3262,25 @@ class SgdbAutoTransferWorker(QThread):
     def cancel(self):
         self._is_cancelled = True
 
-    def _download_best_icon(self, session, game_id):
+    def _get_json(self, url, timeout=15):
+        req = urllib.request.Request(
+            url,
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "User-Agent": "Meganimus",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def _download_bytes(self, url, timeout=10):
+        req = urllib.request.Request(url, headers={"User-Agent": "Meganimus"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read()
+
+    def _download_best_icon(self, game_id):
         url = f"https://www.steamgriddb.com/api/v2/icons/game/{game_id}"
-        resp = session.get(url, timeout=15)
-        resp.raise_for_status()
-        data = resp.json().get("data", [])
+        data = self._get_json(url, timeout=15).get("data", [])
         if not data:
             return None, None
 
@@ -3279,11 +3295,10 @@ class SgdbAutoTransferWorker(QThread):
         if not img_url:
             return None, None
 
-        rt = requests.get(img_url, timeout=10)
-        rt.raise_for_status()
-        return best, rt.content
+        img_data = self._download_bytes(img_url, timeout=10)
+        return best, img_data
 
-    def _process_single_essence(self, session, item):
+    def _process_single_essence(self, item):
         essence_name, toml_file = item
         if self._is_cancelled:
             return None
@@ -3291,10 +3306,9 @@ class SgdbAutoTransferWorker(QThread):
         icon_cache_path = None
 
         try:
-            search_url = f"https://www.steamgriddb.com/api/v2/search/autocomplete/{essence_name}"
-            with session.get(search_url, timeout=15) as resp:
-                resp.raise_for_status()
-                data = resp.json().get("data", [])
+            encoded_name = urllib.parse.quote(essence_name)
+            search_url = f"https://www.steamgriddb.com/api/v2/search/autocomplete/{encoded_name}"
+            data = self._get_json(search_url, timeout=15).get("data", [])
 
             if not data:
                 return None
@@ -3305,7 +3319,7 @@ class SgdbAutoTransferWorker(QThread):
             safe_steam_name = re.sub(r'[\\/*?:"<>|]', "_", steam_game_name)
 
             if not self._is_cancelled:
-                best_icon, img_data = self._download_best_icon(session, game_id)
+                best_icon, img_data = self._download_best_icon(game_id)
                 if best_icon and img_data:
                     img_url = best_icon.get("thumb") or best_icon.get("url") or ""
                     ext = Path(img_url).suffix
@@ -3321,35 +3335,28 @@ class SgdbAutoTransferWorker(QThread):
             return None
 
     def run(self):
-        from concurrent.futures import ThreadPoolExecutor, as_completed
-
         downloads = []
-        session = requests.Session()
-        session.headers.update({"Authorization": f"Bearer {self.api_key}"})
 
-        try:
-            with ThreadPoolExecutor(max_workers=5) as executor:
-                futures = [
-                    executor.submit(self._process_single_essence, session, item)
-                    for item in self.essences
-                ]
+        with ThreadPoolExecutor(max_workers=5) as executor:
+            futures = [
+                executor.submit(self._process_single_essence, item)
+                for item in self.essences
+            ]
 
-                completed = 0
-                for future in as_completed(futures):
-                    if self._is_cancelled:
-                        for f in futures:
-                            f.cancel()
-                        self.canceled.emit()
-                        return
+            completed = 0
+            for future in as_completed(futures):
+                if self._is_cancelled:
+                    for f in futures:
+                        f.cancel()
+                    self.canceled.emit()
+                    return
 
-                    result = future.result()
-                    if result:
-                        downloads.append(result)
+                result = future.result()
+                if result:
+                    downloads.append(result)
 
-                    completed += 1
-                    self.progress.emit(completed)
-        finally:
-            session.close()
+                completed += 1
+                self.progress.emit(completed)
 
         if self._is_cancelled:
             self.canceled.emit()
