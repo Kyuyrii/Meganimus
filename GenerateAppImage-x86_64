@@ -4,7 +4,7 @@ sudo apt install python3-venv -y
 
 python3 -m venv venv
 source venv/bin/activate
-pip install pyinstaller PyQt6 PyQt6-Qt6 tomlkit requests qtawesome
+pip install pyinstaller PySide6 qtawesome
 
 pyinstaller --onefile --windowed --name Meganimus meganimus
 
