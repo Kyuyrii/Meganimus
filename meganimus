@@ -3,13 +3,14 @@
 
 import sys
 import os
+os.environ["QT_API"] = "pyside6"
 import locale
-import tomlkit
+import tomllib
+import json
 import subprocess
 import shutil
 import requests
 import re
-import tempfile
 from pathlib import Path
 from functools import partial
 import ast
@@ -24,7 +25,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "7.0" + __package_type__
+__version__ = "8.0" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_ID = "io.github.kyuyrii.meganimus"
@@ -53,6 +54,34 @@ else:
     meganimus_gui_dir = meganimus_dir / "gui"
     meganimus_config_dir = meganimus_dir / "config"
     meganimus_settings_file = meganimus_config_dir / "meganimus-settings.toml"
+
+def dump_toml(data: dict, file_obj) -> None:
+    lines = []
+
+    def format_val(val) -> str:
+        if isinstance(val, bool):
+            return "true" if val else "false"
+        if isinstance(val, (int, float)):
+            return str(val)
+        if isinstance(val, str):
+            return json.dumps(val, ensure_ascii=False)
+        if isinstance(val, list):
+            return f"[{', '.join(format_val(v) for v in val)}]"
+        raise TypeError(f"Unsupported type: {type(val)}")
+
+    for k, v in data.items():
+        if not isinstance(v, dict):
+            lines.append(f"{k} = {format_val(v)}")
+
+    for section, content in data.items():
+        if isinstance(content, dict):
+            if lines:
+                lines.append("")
+            lines.append(f"[{section}]")
+            for k, v in content.items():
+                lines.append(f"{k} = {format_val(v)}")
+
+    file_obj.write("\n".join(lines) + "\n")
 
 # Translation System
 try:
@@ -87,8 +116,8 @@ def load_translations():
             for toml_file in translation_folder.glob("meganimus-translation-*.toml"):
                 try:
                     lang_code = toml_file.stem.replace("meganimus-translation-", "")
-                    with open(toml_file, 'r', encoding='utf-8') as f:
-                        lang_data = tomlkit.load(f)
+                    with open(toml_file, 'rb') as f:
+                        lang_data = tomllib.load(f)
 
                     # Add to translations
                     toml_translations[lang_code] = lang_data
@@ -134,32 +163,13 @@ try:
     from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QListWidget, QPushButton, QMessageBox, QToolBar, QDialog, QGridLayout, QLabel,
     QLineEdit, QHBoxLayout, QFileDialog, QComboBox, QCheckBox, QListWidgetItem, QStyleFactory, QButtonGroup, QSplitter, QScrollArea,
     QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QMenu, QListView, QSpinBox, QTextEdit, QProgressDialog, QTabWidget)
-    from PySide6.QtCore import Qt, QThread, Signal, QSize, QTimer, QEvent, QTranslator, QLibraryInfo, QEventLoop
+    from PySide6.QtCore import Qt, QThread, Signal, QSize, QEvent, QTranslator, QLibraryInfo
     from PySide6.QtGui import QAction, QIcon, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
     print("[Meganimus]: PySide6 loaded")
 except ImportError as e:
     print(f"[Meganimus]: PySide6 failed to load: {e}")
     sys.exit(1)
-
-def cat_frappe_theme():
-    palette = QApplication.palette()
-
-    palette.setColor(QPalette.ColorRole.Window, QColor("#232634"))
-    palette.setColor(QPalette.ColorRole.WindowText, QColor("#c6d0f5"))
-    palette.setColor(QPalette.ColorRole.Base, QColor("#292c3c"))
-    palette.setColor(QPalette.ColorRole.Text, QColor("#c6d0f5"))
-    palette.setColor(QPalette.ColorRole.Button, QColor("#414559"))
-    palette.setColor(QPalette.ColorRole.ButtonText, QColor("#c6d0f5"))
-    palette.setColor(QPalette.ColorRole.Highlight, QColor("#8caaee"))
-    palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#232634"))
-    palette.setColor(QPalette.ColorRole.Link, QColor("#ca9ee6"))
-    palette.setColor(QPalette.ColorRole.ToolTipBase, QColor("#51576d"))
-    palette.setColor(QPalette.ColorRole.ToolTipText, QColor("#c6d0f5"))
-    palette.setColor(QPalette.ColorRole.PlaceholderText, QColor("#838ba7"))
-    palette.setColor(QPalette.ColorRole.BrightText, QColor("#e78284"))
-
-    QApplication.setPalette(palette)
 
 ESSENCE_LOCALE_OPTIONS = [
     'English USA (en_US.UTF-8)',
@@ -258,7 +268,6 @@ def create_default_settings() -> dict:
             "icon_width_grid": 298,
             "search_bar_visible": False,
             "executor_filter_index": 0,
-            "cat_frappe_theme": False,
         },
         "window": {
             "isMaximized": "",
@@ -316,8 +325,8 @@ def load_settings() -> dict:
     defaults = create_default_settings()
 
     try:
-        with open(meganimus_settings_file, "r", encoding="utf-8") as f:
-            data = tomlkit.load(f)
+        with open(meganimus_settings_file, "rb") as f:
+            data = tomllib.load(f)
     except Exception:
         # First creation: save default settings
         save_settings(defaults)
@@ -368,7 +377,7 @@ def save_settings(data: dict) -> None:
     meganimus_config_dir.mkdir(parents=True, exist_ok=True)
     meganimus_settings_file.parent.mkdir(parents=True, exist_ok=True)
     with open(meganimus_settings_file, "w", encoding="utf-8") as f:
-        tomlkit.dump(data, f)
+        dump_toml(data, f)
 
 class SettingsDialog(QDialog):
     def __init__(self, parent=None):
@@ -555,11 +564,6 @@ class SettingsDialog(QDialog):
                 partial(self._on_package_type_changed, executor_name, path_input, browse_btn, default_commands))
             browse_btn.clicked.connect(partial(self.browse_executor, executor_name))
 
-        # Cat Frappe theme
-        self.cat_frappe_theme = QCheckBox(tr("CAT_FRAPPE_THEME"))
-        self.cat_frappe_theme.setChecked(self.settings["design"].get("cat_frappe_theme", False))
-        layout.addWidget(self.cat_frappe_theme, 7, 0, alignment=Qt.AlignmentFlag.AlignLeft)
-
         # Save Button
         save_btn = QPushButton(tr("SAVE_BUTTON"))
         save_btn.clicked.connect(self.save_and_close)
@@ -637,8 +641,6 @@ class SettingsDialog(QDialog):
         self.settings["design"]["language"] = list(available_languages.values())[selected_index]
         self.settings["design"]["layout_mode"] = ["classic", "grid", "list"][self.layout_mode_combo.currentIndex()]
         self.settings["other"]["sgdb_apikey"] = self.api_input.text().strip()
-
-        self.settings["design"]["cat_frappe_theme"] = self.cat_frappe_theme.isChecked()
 
         # Save all executors
         for executor_name, widgets in self.executor_widgets.items():
@@ -927,7 +929,7 @@ class AddEssenceDialog(QDialog):
             # Save TOML
             try:
                 with open(essence_file, 'w', encoding="utf-8") as f:
-                    tomlkit.dump(essence_data, f)
+                    dump_toml(essence_data, f)
             except Exception as e:
                 QMessageBox.critical(self, tr("APP_NAME"), tr("NAME_INVALID", error=str(e)))
                 return
@@ -960,8 +962,8 @@ class AddEssenceDialog(QDialog):
         safe_essence_name = essence_name.replace(" ", "_").lower()
         essence_file = meganimus_config_dir / f"essence-info-{safe_essence_name}.toml"
 
-        with open(essence_file, encoding='utf-8') as f:
-            essence_data = tomlkit.load(f)
+        with open(essence_file, 'rb') as f:
+            essence_data = tomllib.load(f)
 
         essence_file.unlink()
 
@@ -1153,7 +1155,7 @@ class MultipleCreateEssencesDialog(QDialog):
 
             try:
                 with open(test_path, 'w', encoding="utf-8") as f:
-                    tomlkit.dump({}, f)
+                    dump_toml({}, f)
                 test_path.unlink()
             except Exception as e:
                 QMessageBox.critical(
@@ -1188,7 +1190,7 @@ class MultipleCreateEssencesDialog(QDialog):
             # Save TOML
             try:
                 with open(file_path, 'w', encoding="utf-8") as f:
-                    tomlkit.dump({
+                    dump_toml({
                         "name": name,
                         "executor": executor,
                         "game_path": item.path,
@@ -1212,7 +1214,7 @@ class MultipleCreateEssencesDialog(QDialog):
         if file_path.exists():
             return
         with open(file_path, 'w', encoding="utf-8") as f:
-            tomlkit.dump(data, f)
+            dump_toml(data, f)
 
 class MultipleRemoveEssenceDialog(QDialog):
     def __init__(self, parent=None):
@@ -1285,8 +1287,8 @@ class MultipleRemoveEssenceDialog(QDialog):
 
         for essence_file in essence_files:
             try:
-                with open(essence_file, encoding="utf-8") as f:
-                    data = tomlkit.load(f)
+                with open(essence_file, "rb") as f:
+                    data = tomllib.load(f)
                 name = data.get("name", essence_file.stem)
                 cb = QCheckBox(name)
                 cb.essence_file = essence_file
@@ -1311,8 +1313,9 @@ class MultipleRemoveEssenceDialog(QDialog):
         for executor in sorted(used_executors, key=str.lower):
             self.executor_filter.addItem(executor)
 
+
+        #Filter the essences by the selected text and executor.
     def update_essence_list(self):
-        """Filter the essences by the selected text and executor."""
         text = self.search_input.text().lower()
         selected_executor = self.executor_filter.currentText()
 
@@ -1579,8 +1582,8 @@ class MultipleEditEssenceDialog(QDialog):
 
         for name, cb in self.essence_checkboxes.items():
             try:
-                with open(cb.essence_file, encoding="utf-8") as f:
-                    data = tomlkit.load(f)
+                with open(cb.essence_file, "rb") as f:
+                    data = tomllib.load(f)
                 executor = data.get("executor", "Linux")
             except Exception:
                 executor = "Linux"
@@ -1644,13 +1647,13 @@ class MultipleEditEssenceDialog(QDialog):
         if file_path:
             self.gui_input.setText(file_path)
 
+    # Updates the available executors in the filter based on the essence-info files.
     def update_executor_filter(self):
-        """Updates the available executors in the filter based on the essence-info files."""
         executors = set()
         for cb in self.essence_checkboxes.values():
             try:
-                with open(cb.essence_file, encoding="utf-8") as f:
-                    data = tomlkit.load(f)
+                with open(cb.essence_file, "rb") as f:
+                    data = tomllib.load(f)
                 executor = data.get("executor", "Linux")
                 executors.add(executor)
             except Exception:
@@ -1677,8 +1680,8 @@ class MultipleEditEssenceDialog(QDialog):
         essence_files = sorted(meganimus_config_dir.glob("essence-info-*.toml"))
         for essence_file in essence_files:
             try:
-                with open(essence_file, encoding="utf-8") as f:
-                    data = tomlkit.load(f)
+                with open(essence_file, "rb") as f:
+                    data = tomllib.load(f)
                 name = data.get("name", essence_file.stem)
                 cb = QCheckBox(name)
                 cb.essence_file = essence_file
@@ -1717,8 +1720,8 @@ class MultipleEditEssenceDialog(QDialog):
             return
 
         for cb in selected:
-            with open(cb.essence_file, encoding="utf-8") as f:
-                data = tomlkit.load(f)
+            with open(cb.essence_file, "rb") as f:
+                data = tomllib.load(f)
 
             # Executor
             executor = self.executor_combo.currentText()
@@ -1783,7 +1786,7 @@ class MultipleEditEssenceDialog(QDialog):
 
             # Save TOML
             with open(cb.essence_file, "w", encoding="utf-8") as f:
-                tomlkit.dump(data, f)
+                dump_toml(data, f)
 
         self.update_executor_filter()
         self.update_essence_list()
@@ -1928,8 +1931,8 @@ class EssenceInfoViewerDialog(QDialog):
 
         for file in meganimus_config_dir.glob("essence-info-*.toml"):
             try:
-                with open(file, "r", encoding="utf-8") as f:
-                    inv = tomlkit.load(f)
+                with open(file, "rb") as f:
+                    inv = tomllib.load(f)
                     inv["__filename"] = file.name
                     essences.append(inv)
             except Exception:
@@ -1980,8 +1983,8 @@ class EssenceInfoViewerDialog(QDialog):
                 file_path = meganimus_config_dir / filename
                 if file_path.exists():
                     try:
-                        with open(file_path, "r", encoding="utf-8") as f:
-                            data = tomlkit.load(f)
+                        with open(file_path, "rb") as f:
+                            data = tomllib.load(f)
                         # Search for content only in these fields
                         for key in ["game_path", "wineprefix", "language", "env_vars", "essence_args"]:
                             value = str(data.get(key, "")).lower()
@@ -2021,8 +2024,8 @@ class EssenceInfoViewerDialog(QDialog):
             return
 
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
-                inv = tomlkit.load(f)
+            with open(file_path, "rb") as f:
+                inv = tomllib.load(f)
         except Exception:
             self.text_box.clear()
             return
@@ -2334,8 +2337,8 @@ class ShortcutManager(QDialog):
             return essences
         for f in meganimus_config_dir.glob("essence-info-*.toml"):
             try:
-                content = f.read_text(encoding="utf-8")
-                data = tomlkit.loads(content)
+                with open(f, "rb") as fh:
+                    data = tomllib.load(fh)
                 name = data.get("name")
                 gui_path = data.get("gui_path", "")
                 game_path = data.get("game_path", "")
@@ -2495,8 +2498,8 @@ class ShortcutManager(QDialog):
 
         # Load essence info
         essence_file_path = meganimus_config_dir / f"essence-info-{safe_name}.toml"
-        with essence_file_path.open('r', encoding='utf-8') as f:
-            essence_info = tomlkit.load(f)
+        with essence_file_path.open('rb') as f:
+            essence_info = tomllib.load(f)
 
         executor = essence_info.get("executor", "Linux")
         essence_args = essence_info.get("essence_args", "").strip()
@@ -2648,9 +2651,6 @@ class Meganimus(QMainWindow):
         # Only set if style exists on this system
         if wanted and wanted != "indefinite" and wanted in QStyleFactory.keys():
             QApplication.setStyle(wanted)
-        # Apply Cat Frappe theme if enabled
-        if settings["design"].get("cat_frappe_theme", False):
-            cat_frappe_theme()
         self.setWindowTitle(tr("APP_NAME"))
         self.setMinimumSize(300, 160)
         self.essence_process = None
@@ -2729,13 +2729,13 @@ class Meganimus(QMainWindow):
         # Size of icons
         self.toolbar.setIconSize(QSize(32, 32))
 
-        self.edit_essence_action = QAction(qta.icon('fa6s.pen-to-square'), tr("MODIFY_ESSENCE"), self)
-        self.edit_essence_action.triggered.connect(self.edit_essence)
-        self.toolbar.addAction(self.edit_essence_action)
-
         self.add_essence_action = QAction(qta.icon('fa6s.plus'), tr("CREATE_ESSENCE"), self)
         self.add_essence_action.triggered.connect(self.add_essence)
         self.toolbar.addAction(self.add_essence_action)
+
+        self.edit_essence_action = QAction(qta.icon('fa6s.pen-to-square'), tr("MODIFY_ESSENCE"), self)
+        self.edit_essence_action.triggered.connect(self.edit_essence)
+        self.toolbar.addAction(self.edit_essence_action)
 
         self.transfer_arts_action = QAction(qta.icon('fa6s.download'), tr("TRANSFER_ICONS"), self)
         self.transfer_arts_action.triggered.connect(self.run_sgdb_auto_transfer)
@@ -2819,8 +2819,8 @@ class Meganimus(QMainWindow):
         self.global_context_menu = QMenu(self)
         self.global_context_menu.clear()
         # Menu of toolbar
-        self.global_context_menu.addAction(self.edit_essence_action)
         self.global_context_menu.addAction(self.add_essence_action)
+        self.global_context_menu.addAction(self.edit_essence_action)
         self.global_context_menu.addAction(self.transfer_arts_action)
         self.global_context_menu.addAction(self.search_action)
         self.global_context_menu.addSeparator()
@@ -2967,8 +2967,8 @@ class Meganimus(QMainWindow):
         restored_selection_item = None
         for essence_file in essence_files:
             try:
-                with open(essence_file, encoding="utf-8") as f:
-                    essence_data = tomlkit.load(f)
+                with open(essence_file, "rb") as f:
+                    essence_data = tomllib.load(f)
 
                 essences.append((essence_data, essence_file))
 
@@ -2978,7 +2978,7 @@ class Meganimus(QMainWindow):
                 if selected_essence_file and selected_essence_file == essence_file:
                     restored_selection_item = item
 
-            except (IOError, tomlkit.exceptions.ParseError) as e:
+            except (IOError, tomllib.TOMLDecodeError) as e:
                 print(f"[Meganimus]: Error loading file {essence_file}: {e}")
 
         # Restores the selection
@@ -3018,22 +3018,21 @@ class Meganimus(QMainWindow):
 
         for toml_file in meganimus_config_dir.glob("essence-info-*.toml"):
             try:
-                with open(toml_file, 'r+', encoding='utf-8') as f:
-                    data = tomlkit.load(f)
-                    modified = False
+                with open(toml_file, 'rb') as f:
+                    data = tomllib.load(f)
+                modified = False
 
-                    for field in ['game_path', 'wineprefix', 'gui_path']:
-                        if field in data and '/App/Meganimus/' in data[field]:
-                            old_base = data[field].split('/App/Meganimus/')[0]
-                            if old_base != current_base:
-                                data[field] = data[field].replace(old_base, current_base, 1)
-                                modified = True
+                for field in ['game_path', 'wineprefix', 'gui_path']:
+                    if field in data and '/App/Meganimus/' in data[field]:
+                        old_base = data[field].split('/App/Meganimus/')[0]
+                        if old_base != current_base:
+                            data[field] = data[field].replace(old_base, current_base, 1)
+                            modified = True
 
-                    if modified:
-                        f.seek(0)
-                        tomlkit.dump(data, f)
-                        f.truncate()
-            except:
+                if modified:
+                    with open(toml_file, 'w', encoding='utf-8') as f:
+                        dump_toml(data, f)
+            except Exception:
                 continue
 
     def add_essence(self):
@@ -3049,8 +3048,8 @@ class Meganimus(QMainWindow):
         safe_essence_name = essence_name.replace(" ", "_").lower()
         essence_file_path = meganimus_config_dir / f"essence-info-{safe_essence_name}.toml"
 
-        with essence_file_path.open('r', encoding='utf-8') as f:
-            essence_data = tomlkit.load(f)
+        with essence_file_path.open('rb') as f:
+            essence_data = tomllib.load(f)
 
         dialog = AddEssenceDialog(self, essence_data)
         dialog.exec()
@@ -3115,12 +3114,11 @@ class Meganimus(QMainWindow):
             QMessageBox.information(self, tr("APP_NAME"), tr("NO_ESSENCES_FOUND"))
             return
 
-        # Essences list. Also includes cases where paths are filled in but the files do not exist
         essences = []
         for toml_file in meganimus_config_dir.glob("essence-info-*.toml"):
             try:
-                with open(toml_file, "r", encoding="utf-8") as fh:
-                    essence = tomlkit.load(fh)
+                with open(toml_file, "rb") as fh:
+                    essence = tomllib.load(fh)
                 essence_name = essence.get("name") or essence.get("display_name") or essence.get("id")
                 gui_path = essence.get("gui_path", "")
                 gui_missing = not gui_path or not Path(gui_path).exists()
@@ -3142,123 +3140,37 @@ class Meganimus(QMainWindow):
         if confirm != QMessageBox.StandardButton.Yes:
             return
 
-        # Create progress dialog
-        progress_dialog = QProgressDialog(tr("AUTO_TRANSFER_IN_PROGRESS"), tr("CANCEL_BUTTON"), 0, 100, self)
+        progress_dialog = QProgressDialog(tr("AUTO_TRANSFER_IN_PROGRESS"), tr("CANCEL_BUTTON"), 0, len(essences), self)
         progress_dialog.setWindowTitle(tr("APP_NAME"))
         progress_dialog.setWindowModality(Qt.WindowModality.WindowModal)
-        progress_dialog.setAutoClose(True)
-        progress_dialog.setAutoReset(True)
+        progress_dialog.setAutoClose(False)
+        progress_dialog.setAutoReset(False)
         progress_dialog.setMinimumWidth(400)
+        progress_dialog.setValue(0)
         progress_dialog.show()
 
-        self._cancel_auto = False
-        progress_dialog.canceled.connect(lambda: setattr(self, '_cancel_auto', True))
-
-        # Progress setup
-        total = len(essences)
-        progress_dialog.setMaximum(total)
-        progress_dialog.setValue(0)
-        QApplication.processEvents()
-
-        # Cache directory for icons
         cache_base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "Meganimus"
         icons_tmp_dir = cache_base / "sgdb_icons"
         icons_tmp_dir.mkdir(parents=True, exist_ok=True)
 
-        completed = 0
-        downloads = []  # Stores the icon paths before copying
+        self.sgdb_worker = SgdbAutoTransferWorker(api_key, essences, icons_tmp_dir)
+        progress_dialog.canceled.connect(self.sgdb_worker.cancel)
+        self.sgdb_worker.progress.connect(progress_dialog.setValue)
 
-        for essence_name, toml_file in essences:
-            if self._cancel_auto or progress_dialog.wasCanceled():
-                break
+        def cleanup():
+            shutil.rmtree(cache_base, ignore_errors=True)
+            progress_dialog.close()
+            self.sgdb_worker.deleteLater()
+            self.sgdb_worker = None
 
-            icon_cache_path = None
-
-            try:
-                # Search on SteamGridDB
-                search_url = f"https://www.steamgriddb.com/api/v2/search/autocomplete/{essence_name}"
-                headers = {"Authorization": f"Bearer {api_key}"}
-
-                with requests.get(search_url, headers=headers, timeout=15) as resp:
-                    resp.raise_for_status()
-                    data = resp.json().get("data", [])
-
-                if not data:
-                    completed += 1
-                    progress_dialog.setValue(completed)
-                    QApplication.processEvents()
-                    continue
-
-                game = data[0]
-                game_id = game.get("id")
-                steam_game_name = game.get("name") or str(game_id)
-
-                # Download icon using ArtworkLoader
-                icon_loader = ArtworkLoader(api_key, game_id, "icons")
-
-                # Create a local event loop to wait for the thread
-                loop = QEventLoop()
-                icon_results = []
-
-                def on_icon_finished(results):
-                    nonlocal icon_results
-                    icon_results = results
-                    loop.quit()
-
-                def on_icon_error(error_msg):
-                    print(f"[Meganimus]: {error_msg}")
-                    loop.quit()
-
-                icon_loader.finished.connect(on_icon_finished)
-                icon_loader.error.connect(on_icon_error)
-                icon_loader.start()
-
-                # Process events while waiting
-                timer = QTimer()
-                timer.timeout.connect(lambda: QApplication.processEvents())
-                timer.start(100)
-
-                loop.exec()
-                timer.stop()
-
-                # Process icon results
-                if icon_results and len(icon_results) > 0:
-                    best_icon = icon_results[0]
-
-                    if best_icon and best_icon.get("img_data"):
-                        img_data = best_icon["img_data"]
-                        img_url = best_icon["url"]
-
-                        if img_url:
-                            ext = Path(img_url).suffix
-                            if not ext or len(ext) > 6:
-                                ext = ".png"
-
-                            # Save to cache first
-                            icon_cache_filename = icons_tmp_dir / f"{steam_game_name}_icon_{best_icon['id']}{ext}"
-                            with icon_cache_filename.open("wb") as fh:
-                                fh.write(img_data)
-                            icon_cache_path = icon_cache_filename
-
-                # Store for later copying
-                downloads.append((essence_name, toml_file, icon_cache_path))
-
-            except Exception as e:
-                print(f"[Meganimus]: General error in {essence_name}: {e}")
-            finally:
-                completed += 1
-                progress_dialog.setValue(completed)
-                QApplication.processEvents()
-
-        # After all downloads are complete, copy from cache to gui
-        if not self._cancel_auto and not progress_dialog.wasCanceled():
+        def on_transfer_finished(downloads):
             for essence_name, toml_file, icon_cache_path in downloads:
                 normalized = essence_name.lower().replace(" ", "_").replace("/", "_").replace("\\", "_")
                 copied_icon = False
 
                 try:
-                    with open(toml_file, "r", encoding="utf-8") as fh:
-                        essence_toml = tomlkit.load(fh)
+                    with open(toml_file, "rb") as fh:
+                        essence_toml = tomllib.load(fh)
                 except Exception:
                     essence_toml = {}
 
@@ -3268,8 +3180,6 @@ class Meganimus(QMainWindow):
                         shutil.copy2(icon_cache_path, dest_icon)
                         essence_toml["gui_path"] = str(dest_icon)
                         copied_icon = True
-
-                        # Delete the file from the cache folder when finished
                         icon_cache_path.unlink()
                     except Exception:
                         copied_icon = False
@@ -3277,20 +3187,22 @@ class Meganimus(QMainWindow):
                 if copied_icon:
                     try:
                         with open(toml_file, "w", encoding="utf-8") as fh:
-                            tomlkit.dump(essence_toml, fh)
+                            dump_toml(essence_toml, fh)
                     except Exception:
                         pass
 
-        # Clear downloads list to free memory
-        downloads.clear()
-
-        shutil.rmtree(cache_base, ignore_errors=True)
-
-        if not self._cancel_auto and not progress_dialog.wasCanceled():
+            cleanup()
             QMessageBox.information(self, tr("APP_NAME"), tr("AUTO_TRANSFER_FINISHED"))
+            self.load_essences()
 
-        self.load_essences()
-        progress_dialog.close()
+        def on_transfer_canceled():
+            cleanup()
+            self.load_essences()
+
+        self.sgdb_worker.finished_transfer.connect(on_transfer_finished)
+        self.sgdb_worker.canceled.connect(on_transfer_canceled)
+        self.sgdb_worker.start()
+
 
     def open_path(self, chosen_path):
         if chosen_path == "meganimus_dir":
@@ -3307,8 +3219,8 @@ class Meganimus(QMainWindow):
         safe_essence_name = essence_name.replace(" ", "_").lower()
         base_file = meganimus_config_dir / f"essence-info-{safe_essence_name}.toml"
 
-        with base_file.open("r", encoding="utf-8") as f:
-            essence_info = tomlkit.load(f)
+        with base_file.open("rb") as f:
+            essence_info = tomllib.load(f)
 
         path = None
         if chosen_path == "game":
@@ -3333,124 +3245,141 @@ class Meganimus(QMainWindow):
             tr("ABOUT_MEGANIMUS"),
             tr("ABOUT_TEXT_HTML"))
 
-class ArtworkLoader(QThread):
-    finished = Signal(list)  # List of artworks [{id, url, img_data}, ...]
-    error = Signal(str)
-    progress = Signal(int)   # 0 to 100%
+class SgdbAutoTransferWorker(QThread):
+    progress = Signal(int)
+    finished_transfer = Signal(list)
+    canceled = Signal()
 
-    def __init__(self, api_key, game_id, art_type="heroes"):
+    def __init__(self, api_key, essences, icons_tmp_dir):
         super().__init__()
         self.api_key = api_key
-        self.game_id = game_id
-        self.art_type = art_type  # "heroes" or "icons"
+        self.essences = essences
+        self.icons_tmp_dir = icons_tmp_dir
+        self._is_cancelled = False
 
-    def download_image(self, art):
-        # Attempt to find the best available URL, in descending order of priority
+    def cancel(self):
+        self._is_cancelled = True
+
+    def _download_best_icon(self, session, game_id):
+        url = f"https://www.steamgriddb.com/api/v2/icons/game/{game_id}"
+        resp = session.get(url, timeout=15)
+        resp.raise_for_status()
+        data = resp.json().get("data", [])
+        if not data:
+            return None, None
+
+        best = data[0]
         img_url = (
-            art.get("thumb")
-            or art.get("thumb_url")
-            or (art.get("thumbs")[0] if isinstance(art.get("thumbs"), list) and art.get("thumbs") else None)
-            or art.get("full")
-            or art.get("url")
+            best.get("thumb")
+            or best.get("thumb_url")
+            or (best.get("thumbs")[0] if isinstance(best.get("thumbs"), list) and best.get("thumbs") else None)
+            or best.get("full")
+            or best.get("url")
         )
+        if not img_url:
+            return None, None
 
-        img_data = None
-        if img_url:
-            try:
-                rt = requests.get(img_url, timeout=10)
-                rt.raise_for_status()
-                img_data = rt.content
-            except Exception:
-                img_data = None  # If it fails, continue
+        rt = requests.get(img_url, timeout=10)
+        rt.raise_for_status()
+        return best, rt.content
 
-        return {
-            "id": art.get("id"),
-            "url": img_url,
-            "img_data": img_data
-        }
+    def _process_single_essence(self, session, item):
+        essence_name, toml_file = item
+        if self._is_cancelled:
+            return None
 
-    def run(self):
+        icon_cache_path = None
+
         try:
-            headers = {"Authorization": f"Bearer {self.api_key}"}
-            url = f"https://www.steamgriddb.com/api/v2/{self.art_type}/game/{self.game_id}"
-            resp = requests.get(url, headers=headers, timeout=20)
-            resp.raise_for_status()
-            data = resp.json().get("data", [])
+            search_url = f"https://www.steamgriddb.com/api/v2/search/autocomplete/{essence_name}"
+            with session.get(search_url, timeout=15) as resp:
+                resp.raise_for_status()
+                data = resp.json().get("data", [])
 
             if not data:
-                self.finished.emit([])
-                return
+                return None
 
-            from concurrent.futures import ThreadPoolExecutor, as_completed
+            game = data[0]
+            game_id = game.get("id")
+            steam_game_name = game.get("name") or str(game_id)
+            safe_steam_name = re.sub(r'[\\/*?:"<>|]', "_", steam_game_name)
 
-            results = [None] * len(data)
-            total = len(data)
+            if not self._is_cancelled:
+                best_icon, img_data = self._download_best_icon(session, game_id)
+                if best_icon and img_data:
+                    img_url = best_icon.get("thumb") or best_icon.get("url") or ""
+                    ext = Path(img_url).suffix
+                    if not ext or len(ext) > 6:
+                        ext = ".png"
+                    icon_cache_path = self.icons_tmp_dir / f"{safe_steam_name}_icon_{best_icon['id']}{ext}"
+                    icon_cache_path.write_bytes(img_data)
 
+            return (essence_name, toml_file, icon_cache_path)
+
+        except Exception as e:
+            print(f"[Meganimus]: General error in {essence_name}: {e}")
+            return None
+
+    def run(self):
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        downloads = []
+        session = requests.Session()
+        session.headers.update({"Authorization": f"Bearer {self.api_key}"})
+
+        try:
             with ThreadPoolExecutor(max_workers=5) as executor:
-                futures = {}
-                for idx, art in enumerate(data):
-                    future = executor.submit(self.download_image, art)
-                    futures[future] = idx
+                futures = [
+                    executor.submit(self._process_single_essence, session, item)
+                    for item in self.essences
+                ]
 
                 completed = 0
                 for future in as_completed(futures):
-                    idx = futures[future]
-                    results[idx] = future.result()
+                    if self._is_cancelled:
+                        for f in futures:
+                            f.cancel()
+                        self.canceled.emit()
+                        return
+
+                    result = future.result()
+                    if result:
+                        downloads.append(result)
+
                     completed += 1
-                    # Updates the progress bar
-                    self.progress.emit(int(completed / total * 100))
+                    self.progress.emit(completed)
+        finally:
+            session.close()
 
-            self.finished.emit(results)
-
-        except Exception as e:
-            self.error.emit(f"[Meganimus]: Failed to load arts: {e}")
+        if self._is_cancelled:
+            self.canceled.emit()
+        else:
+            self.finished_transfer.emit(downloads)
 
 if __name__ == "__main__":
     # Loads settings
     settings = load_settings()
-    # Uses full saved locale, or LANG defined in the module (which already has 'pt_BR.UTF-8', for example)
-    current_lang = settings["design"].get("language", LANG)
-    LANG = current_lang  # Update the global variable
+    LANG = settings["design"].get("language", LANG)
     app = QApplication(sys.argv)
 
     # Load Qt translation
     translator = QTranslator()
-    user_locale = LANG
     translations_path = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
-
-    if translator.load(f"qt_{user_locale}", translations_path):
+    if translator.load(f"qt_{LANG}", translations_path):
         app.installTranslator(translator)
 
     # The application ID is needed so that Wayland can find the icon.
     app.setDesktopFileName(APP_ID)
 
-    # Helper function to send command to already running instance
-    def send_to_running_instance(message: str) -> bool:
-        socket = QLocalSocket()
-        socket.connectToServer(APP_ID)
-        if socket.waitForConnected(300):
-            socket.write(message.encode("utf-8"))
-            socket.flush()
-            socket.waitForBytesWritten(300)
-            socket.disconnectFromServer()
-            return True
-        return False
-
     # Server for single instance
     def handle_new_connection():
         socket = window.server.nextPendingConnection()
-        if not socket.waitForReadyRead(1000):
-            socket.disconnectFromServer()
-            return
-        data = socket.readAll().data().decode("utf-8").strip()
-
-        if data == "--heartbeat":
-            socket.write(b"alive")
-            socket.flush()
-            socket.waitForBytesWritten(300)
-            socket.disconnectFromServer()
-            return
-
+        if socket.waitForReadyRead(1000):
+            data = socket.readAll().data().decode("utf-8").strip()
+            if data == "--heartbeat":
+                socket.write(b"alive")
+                socket.flush()
+                socket.waitForBytesWritten(300)
         socket.disconnectFromServer()
 
     def is_instance_alive() -> bool:
@@ -3473,9 +3402,9 @@ if __name__ == "__main__":
 
     window = Meganimus()
 
-    window.server_name = APP_ID
     window.server = QLocalServer(window)
-    window.server.listen(window.server_name)
+    window.server.listen(APP_ID)
     window.server.newConnection.connect(handle_new_connection)
 
     sys.exit(app.exec())
+

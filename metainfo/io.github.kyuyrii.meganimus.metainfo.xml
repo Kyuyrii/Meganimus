@@ -30,10 +30,12 @@
     </p>
   </description>
   <releases>
-    <release version="7.0" date="2026-12-05">
+    <release version="8.0" date="2026-12-05">
       <description>
         <ul>
-          <li>Migrating to PySide6</li>
+          <li>The Catppuccin theme has been removed.</li>
+          <li>tomlkit replaced with json and tomllib.</li>
+          <li>Trying to improve the SteamGridDB icon transfer tool.</li>
         </ul>
       </description>
     </release>
