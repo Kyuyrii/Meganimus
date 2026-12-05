@@ -30,10 +30,10 @@
     </p>
   </description>
   <releases>
-    <release version="6.0" date="2026-12-02">
+    <release version="7.0" date="2026-12-05">
       <description>
         <ul>
-          <li>The naming convention for .desktop files has been changed so that the name and icon are linked to the window; this only applies to the Wine and UMU executors.</li>
+          <li>Migrating to PySide6</li>
         </ul>
       </description>
     </release>

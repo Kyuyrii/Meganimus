@@ -24,7 +24,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "6.0" + __package_type__
+__version__ = "7.0" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_ID = "io.github.kyuyrii.meganimus"
@@ -129,17 +129,17 @@ def tr(key, **kwargs):
     # If no translation found, return the key itself
     return key
 
-# PyQt6 Imports
+# PySide6 Imports
 try:
-    from PyQt6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QListWidget, QPushButton, QMessageBox, QToolBar, QDialog, QGridLayout, QLabel,
+    from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QListWidget, QPushButton, QMessageBox, QToolBar, QDialog, QGridLayout, QLabel,
     QLineEdit, QHBoxLayout, QFileDialog, QComboBox, QCheckBox, QListWidgetItem, QStyleFactory, QButtonGroup, QSplitter, QScrollArea,
     QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QMenu, QListView, QSpinBox, QTextEdit, QProgressDialog, QTabWidget)
-    from PyQt6.QtCore import Qt, QThread, pyqtSignal, QSize, QTimer, QEvent, QTranslator, QLibraryInfo, QEventLoop
-    from PyQt6.QtGui import QAction, QIcon, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor
-    from PyQt6.QtNetwork import QLocalServer, QLocalSocket
-    print("[Meganimus]: Using PyQt6")
-except ImportError:
-    print("[Meganimus]: PyQt6 not found")
+    from PySide6.QtCore import Qt, QThread, Signal, QSize, QTimer, QEvent, QTranslator, QLibraryInfo, QEventLoop
+    from PySide6.QtGui import QAction, QIcon, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor
+    from PySide6.QtNetwork import QLocalServer, QLocalSocket
+    print("[Meganimus]: PySide6 loaded")
+except ImportError as e:
+    print(f"[Meganimus]: PySide6 failed to load: {e}")
     sys.exit(1)
 
 def cat_frappe_theme():
@@ -3334,9 +3334,9 @@ class Meganimus(QMainWindow):
             tr("ABOUT_TEXT_HTML"))
 
 class ArtworkLoader(QThread):
-    finished = pyqtSignal(list)  # List of artworks [{id, url, img_data}, ...]
-    error = pyqtSignal(str)
-    progress = pyqtSignal(int)   # 0 to 100%
+    finished = Signal(list)  # List of artworks [{id, url, img_data}, ...]
+    error = Signal(str)
+    progress = Signal(int)   # 0 to 100%
 
     def __init__(self, api_key, game_id, art_type="heroes"):
         super().__init__()
