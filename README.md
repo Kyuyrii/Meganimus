@@ -5,7 +5,7 @@
 </h1>
 
 <p align="center">
-  A game shortcut creator
+  A desktop shortcut creator for games
 </p>
 
 <h1 align="center">
@@ -18,21 +18,76 @@
 </h1>
 
 <p align="center">
-  <img width="842" height="483" src="metainfo/Meganimus_Lubuntu_KvArcDark.png" />
+  <img width="842" height="483" src="metainfo/meganimus_lubuntu.png" />
 </p>
 
-## Some explanations
-- What is Meganimus used for?
-  - Meganimus makes it easy to create `.desktop` files for games, whether they are native games, games that run via emulators, or games that run via Wine/UMU.
-- What exactly does Meganimus do?
-  - Create .desktop files in bulk, updating commands, icons, variables, and arguments based on user choices.
-- Is Meganimus a launcher?
-  - It's the opposite of that; the idea of ​​creating independent `.desktop` files is about not needing a launcher.
-- What's the point of not needing a launcher?
-  - Reduce RAM usage and avoid the inconvenience of one app running another.
-- Why does the shortcut manager require the user to select folders?
-  - This allows Meganimus to use the Document Portal and avoid permission issues.
-- About the toolbar.
-  - It is possible to hide the toolbar and use the context menu by right-clicking on the menu bar and unchecking the checkbox that appears.
-- What happens to `.desktop` files if Meganimus is uninstalled?
-  - Nothing, unless the Meganimus folder is deleted, in which case the icons will not be found.
+## What is Meganimus?
+
+It's an app for creating `.desktop` files for native Linux games, games that run via emulators, and games that run via Wine or UMU.
+
+It's not a launcher, but rather the opposite; it allows you to depend less on launchers.
+
+It's built with PySide6, uses only QtWidgets to integrate well with LXQt, and consequently with KDE.
+
+
+## About paths
+
+Meganimus uses the `$HOME/App/Meganimus` folder by default, with the exception of the Flatpak version.
+
+In Snapd, if the `home` plug is disconnected, `$SNAP_USER_COMMON/App/Meganimus` will be used.
+
+In the code, `meganimus_dir` is used to correct paths, but it can cause problems if the files are pointing to an existing `meganimus_dir` that is not the current `meganimus_dir`.
+
+In Flatpak, Meganimus uses `$HOME/.var/app/io.github.kyuyrii.meganimus/data/Meganimus`, but the `meganimus-settings.toml` file is located in `$HOME/.var/app/io.github.kyuyrii.meganimus/config/Meganimus/config`.
+
+It is possible to change where the `App/Meganimus` folder will be created using the `MEGANIMUS_HOME_DIR` environment variable.
+
+## About document portal
+
+The Document Portal is automatically used in Snapd and Flatpak when there is no direct path access.
+
+Using it in the shortcut manager doesn't cause any problems.
+
+The paths are converted so Meganimus can create the `.desktop` files with the actual game paths instead of the Document Portal paths.
+
+
+## About drag and drop
+
+Drag and drop is used in two places: the main window and the Multiple create essences window.
+
+In the main window, only one file or folder can be dropped.
+
+The essence creation window will open, and the name is filled in based on the filename.
+
+When a `.exe` or `.msi` file is dropped, the `Wine` executor is pre-selected, and the Wineprefix is ​​set based on the existence of the `drive_c` folder.
+
+If it's not a `.exe` or `.msi` file, the `Linux` executor will be pre-selected.
+
+If the file or folder is inside a folder that contains the name of an executor, it will be added immediately.
+
+For example, `/home/user/Games/Cemu/Bayonetta 2` will create a `Bayonetta 2` essence that will use the `Cemu` executor.
+
+## About translations
+
+Meganimus translations are `.toml` files; they can be viewed and edited with common text editors.
+
+To test translations, add them to `$HOME/App/Meganimus/translation` or `$HOME/.var/app/io.github.kyuyrii.meganimus/data/Meganimus/translation` if you are using the Flatpak version.
+
+## About dependencies and build
+
+Meganimus itself only needs to have PySide6 and QtAwesome available on the system.
+
+On Ubuntu 26.04, the necessary packages are:
+```
+make python3-pyside6.qtwidgets python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtnetwork python3-qtawesome
+```
+
+The default `PREFIX=` is `$HOME/.local`
+
+To install, use the `make` command.
+
+To uninstall, use `make uninstall`.
+
+## About other things
+
+The arts and icons are sourced from SteamGridDB. An API key must be added to the Meganimus settings.

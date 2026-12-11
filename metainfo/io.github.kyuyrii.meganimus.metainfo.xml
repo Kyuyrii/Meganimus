@@ -4,7 +4,7 @@
   <url type="homepage">https://github.com/Kyuyrii/Meganimus</url>
   <url type="bugtracker">https://github.com/Kyuyrii/Meganimus/issues</url>
   <url type="vcs-browser">https://github.com/Kyuyrii/Meganimus</url>
-  <url type="contact">https://github.com/Kyuyrii/Zordeer/issues</url>
+  <url type="contact">https://github.com/Kyuyrii/Meganimus/issues</url>
   <developer id="io.github.kyuyrii">
     <name>Kyuyrii</name>
   </developer>
@@ -26,10 +26,19 @@
   </categories>
   <description>
     <p>
-      A game shortcut creator. Making it easy to create shortcuts for native games, games that run via emulators, and games that run via Wine or UMU.
+      A shortcut creator for games. Designed to make it easier to create shortcuts for native games, emulator games, and games that run via Wine or UMU.
     </p>
   </description>
   <releases>
+    <release version="10.0" date="2026-12-10">
+      <description>
+        <ul>
+          <li>Added AudeStation executor.</li>
+          <li>Added drag and drop to the main window and Multiple create essences.</li>
+          <li>Improved invalid path checking in Shortcut manager.</li>
+        </ul>
+      </description>
+    </release>
     <release version="9.0" date="2026-12-05">
       <description>
         <ul>
@@ -54,7 +63,7 @@
   </branding>
   <screenshots>
     <screenshot type="default">
-      <image width="1568" height="900">https://raw.githubusercontent.com/Kyuyrii/Meganimus/b9510136bd8565f670c9776e3a0d39ee06b64b86/metainfo/Meganimus_Lubuntu_KvArcDark.png</image>
+      <image width="1568" height="900">https://raw.githubusercontent.com/Kyuyrii/Meganimus/775f6127cc52f68231851089a65b710aa1a470d7/metainfo/meganimus_lubuntu.png</image>
       <caption>Meganimus on Lubuntu</caption>
     </screenshot>
   </screenshots>

@@ -27,7 +27,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "9.0" + __package_type__
+__version__ = "10.0" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_ID = "io.github.kyuyrii.meganimus"
@@ -56,6 +56,17 @@ else:
     meganimus_gui_dir = meganimus_dir / "gui"
     meganimus_config_dir = meganimus_dir / "config"
     meganimus_settings_file = meganimus_config_dir / "meganimus-settings.toml"
+
+if "--help" in sys.argv:
+    print(
+        f"Yo! This version of Meganimus is {__version__}\n"
+        "Arguments:\n"
+        "  --close-meganimus                     Close Meganimus.\n"
+        "  --help                                Show this help message\n\n"
+        "Environment variables:\n"
+        "  MEGANIMUS_HOME_DIR                    Defines where Meganimus will create the App/Meganimus folder."
+    )
+    sys.exit(0)
 
 def dump_toml(data: dict, file_obj) -> None:
     lines = []
@@ -103,21 +114,25 @@ def load_translations():
     # Translation folders
     translation_dirs = [
         meganimus_dir / "translation",
-        Path(sys.argv[0]).parent / "translation",
+        Path(sys.argv[0]).resolve().parent / "translation",
+        Path(sys.argv[0]).resolve().parent.parent / "share" / "Meganimus" / "translation",
     ]
 
     if "XDG_DATA_DIRS" in os.environ:
         for path in os.environ["XDG_DATA_DIRS"].split(":"):
-            translation_dirs.append(Path(path) / "Meganimus" / "translation")
+            if path:
+                translation_dirs.append(Path(path) / "Meganimus" / "translation")
     else:
         translation_dirs.append(Path("/usr/share/Meganimus/translation"))
         translation_dirs.append(Path("/usr/local/share/Meganimus/translation"))
 
     for translation_folder in translation_dirs:
         if translation_folder.exists():
-            for toml_file in translation_folder.glob("meganimus-translation-*.toml"):
+            for toml_file in sorted(translation_folder.glob("meganimus-translation-*.toml")):
                 try:
                     lang_code = toml_file.stem.replace("meganimus-translation-", "")
+                    if lang_code in toml_translations:
+                        continue
                     with open(toml_file, 'rb') as f:
                         lang_data = tomllib.load(f)
 
@@ -164,9 +179,9 @@ def tr(key, **kwargs):
 try:
     from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QListWidget, QPushButton, QMessageBox, QToolBar, QDialog, QGridLayout, QLabel,
     QLineEdit, QHBoxLayout, QFileDialog, QComboBox, QCheckBox, QListWidgetItem, QStyleFactory, QButtonGroup, QSplitter, QScrollArea,
-    QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QMenu, QListView, QSpinBox, QTextEdit, QProgressDialog, QTabWidget)
+    QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QListView, QSpinBox, QTextEdit, QProgressDialog, QTabWidget)
     from PySide6.QtCore import Qt, QThread, Signal, QSize, QEvent, QTranslator, QLibraryInfo, QProcess
-    from PySide6.QtGui import QAction, QIcon, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor
+    from PySide6.QtGui import QAction, QIcon, QImageReader, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
     print("[Meganimus]: PySide6 loaded")
 except ImportError as e:
@@ -266,15 +281,14 @@ def create_default_settings() -> dict:
             "qt_style": "indefinite",
             "language": LANG if LANG else "en_US",
             "layout_mode": "classic",
-            "icon_width_classic": 160,
-            "icon_width_grid": 298,
+            "icon_width_classic": 150,
+            "icon_width_grid": 238,
             "search_bar_visible": False,
             "executor_filter_index": 0,
         },
         "window": {
             "isMaximized": "",
             "isFullScreen": "",
-            "start_minimized": "",
             "windowSize": [780, 640],
         },
         "shortcut": {
@@ -282,6 +296,8 @@ def create_default_settings() -> dict:
             "applications_dir": "",
         },
         "executor": {
+            "audestation_package_type": "indefinite",
+            "audestation_command": "",
             "azahar_package_type": "indefinite",
             "azahar_command": "",
             "cemu_package_type": "indefinite",
@@ -381,6 +397,20 @@ def save_settings(data: dict) -> None:
     with open(meganimus_settings_file, "w", encoding="utf-8") as f:
         dump_toml(data, f)
 
+forbidden_chars = set('/\\"$`%\n\r\0')
+forbidden_chars_display = " ".join(c for c in sorted(forbidden_chars) if c.isprintable())
+
+def is_valid_name(name: str) -> bool:
+    if not name or not name.strip():
+        return False
+    if name in {".", ".."}:
+        return False
+    if any(c in forbidden_chars for c in name):
+        return False
+    if len(name.encode("utf-8")) > 240:
+        return False
+    return True
+
 class SettingsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -461,6 +491,7 @@ class SettingsDialog(QDialog):
 
         # Default commands for Snap and Flatpak
         default_commands = {
+            "AudeStation": {"Snap": "snap run audestation", "Flatpak": "flatpak run io.github.kyuyrii.AudeStation"},
             "Azahar": {"Snap": "snap run azaharplus-emulator", "Flatpak": "flatpak run org.azahar_emu.Azahar"},
             "Cemu": {"Snap": "snap run cemu-emulator", "Flatpak": "flatpak run info.cemu.Cemu"},
             "Dolphin": {"Snap": "snap run dolphin-emulator-kyu", "Flatpak": "flatpak run org.DolphinEmu.dolphin-emu"},
@@ -483,7 +514,7 @@ class SettingsDialog(QDialog):
         # Store widgets for each executor
         self.executor_widgets = {}
 
-        executors = ["Azahar", "Cemu", "Dolphin", "DuckStation", "Eden", "Flycast", "MelonDS", "mGBA", "PCSX2", "PPSSPP", "RMG", "RPCS3", "Ryubing", "Snes9x", "UMU", "Wine", "xemu"]
+        executors = ["AudeStation", "Azahar", "Cemu", "Dolphin", "DuckStation", "Eden", "Flycast", "MelonDS", "mGBA", "PCSX2", "PPSSPP", "RMG", "RPCS3", "Ryubing", "Snes9x", "UMU", "Wine", "xemu"]
 
         for executor_name in executors:
             # Executor tab
@@ -573,6 +604,7 @@ class SettingsDialog(QDialog):
 
     def open_executor_origin(self, executor_name):
         urls = {
+            "AudeStation": "https://github.com/Kyuyrii/AudeStation",
             "Azahar": "https://github.com/azahar-emu/azahar",
             "Cemu": "https://github.com/cemu-project/Cemu",
             "Dolphin": "https://github.com/dolphin-emu/dolphin",
@@ -659,7 +691,7 @@ class SettingsDialog(QDialog):
         self.accept()
 
 class AddEssenceDialog(QDialog):
-    def __init__(self, parent=None, essence_data=None):
+    def __init__(self, parent=None, essence_data=None, prefill_data=None):
         super().__init__(parent)
         self.essence_data = essence_data
 
@@ -682,7 +714,7 @@ class AddEssenceDialog(QDialog):
         self.executor_combo = QComboBox()
 
         # List of executors
-        executors = ["Azahar", "Cemu", "Dolphin", "DuckStation", "Eden", "Flycast", "Linux", "MelonDS", "mGBA", "PCSX2", "PPSSPP", "RMG", "RPCS3", "Ryubing", "Snes9x", "UMU", "Wine", "xemu"]
+        executors = ["AudeStation", "Azahar", "Cemu", "Dolphin", "DuckStation", "Eden", "Flycast", "Linux", "MelonDS", "mGBA", "PCSX2", "PPSSPP", "RMG", "RPCS3", "Ryubing", "Snes9x", "UMU", "Wine", "xemu"]
         self.executor_combo.addItems(executors)
 
         self.main_layout.addWidget(self.executor_label, 1, 0)
@@ -778,6 +810,13 @@ class AddEssenceDialog(QDialog):
 
         if self.essence_data:
             self.load_essence_data()
+        elif prefill_data:
+            self.name_input.setText(prefill_data.get("name", ""))
+            self.game_path_input.setText(prefill_data.get("game_path", ""))
+            self.wineprefix_input.setText(prefill_data.get("wineprefix", ""))
+            index_executor = self.executor_combo.findText(prefill_data.get("executor", "Linux"))
+            if index_executor != -1:
+                self.executor_combo.setCurrentIndex(index_executor)
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -865,7 +904,7 @@ class AddEssenceDialog(QDialog):
         gui_path = self.essence_gui_input.text().strip()
 
         return {
-            "name": self.name_input.text(),
+            "name": self.name_input.text().strip(),
             "executor": self.executor_combo.currentText(),
             "game_path": self.game_path_input.text(),
             "gui_path": gui_path,
@@ -881,6 +920,14 @@ class AddEssenceDialog(QDialog):
 
             safe_essence_name = essence_data["name"].replace(" ", "_").lower()
             essence_file = meganimus_config_dir / f"essence-info-{safe_essence_name}.toml"
+
+            # Validate name and filename
+            if not is_valid_name(essence_data["name"]) or not is_valid_name(essence_file.name):
+                QMessageBox.critical(
+                    self,
+                    tr("APP_NAME"),
+                    tr("NAME_INVALID", chars=forbidden_chars_display))
+                return
 
             # Check for duplicate essence name
             if essence_file.exists() and (not self.essence_data or self.essence_data.get("name", "").lower() != essence_data["name"].lower()):
@@ -986,6 +1033,7 @@ class MultipleCreateEssencesDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(tr("MULTIPLE_ESSENCE_CREATOR"))
         self.resize(700, 550)
+        self.setAcceptDrops(True)
 
         self.main_layout = QVBoxLayout(self)
 
@@ -995,7 +1043,7 @@ class MultipleCreateEssencesDialog(QDialog):
         # Executor and combobox
         executor_label = QLabel(tr("EXECUTOR"))
         self.executor_combo = QComboBox()
-        executors = ["Azahar", "Cemu", "Dolphin", "DuckStation", "Eden", "Flycast", "Linux", "MelonDS", "mGBA", "PCSX2", "PPSSPP", "RMG", "RPCS3", "Ryubing", "Snes9x", "UMU", "Wine", "xemu"]
+        executors = ["AudeStation", "Azahar", "Cemu", "Dolphin", "DuckStation", "Eden", "Flycast", "Linux", "MelonDS", "mGBA", "PCSX2", "PPSSPP", "RMG", "RPCS3", "Ryubing", "Snes9x", "UMU", "Wine", "xemu"]
         self.executor_combo.addItems(executors)
         top_grid.addWidget(executor_label, 0, 0)
         top_grid.addWidget(self.executor_combo, 0, 1)
@@ -1043,12 +1091,34 @@ class MultipleCreateEssencesDialog(QDialog):
 
         self.paths = []
 
-    # Utility functions
-
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             return
         super().keyPressEvent(event)
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls():
+            for url in event.mimeData().urls():
+                if url.isLocalFile():
+                    event.acceptProposedAction()
+                    return
+        event.ignore()
+
+    def dropEvent(self, event):
+        added = False
+        for url in event.mimeData().urls():
+            if not url.isLocalFile():
+                continue
+            path_str = get_host_path(url.toLocalFile())
+            path_obj = Path(path_str)
+            if path_obj.is_file() or path_obj.is_dir():
+                self.add_file_item(path_str)
+                added = True
+
+        if added:
+            event.acceptProposedAction()
+        else:
+            event.ignore()
 
     def add_files(self):
         files, _ = QFileDialog.getOpenFileNames(self, tr("SELECT_GAME"), "", "")
@@ -1155,15 +1225,11 @@ class MultipleCreateEssencesDialog(QDialog):
                     tr("ESSENCE_IN_MULTIPLE_CREATE_ALREADY_EXISTS", name=name))
                 return
 
-            try:
-                with open(test_path, 'w', encoding="utf-8") as f:
-                    dump_toml({}, f)
-                test_path.unlink()
-            except Exception as e:
+            if not is_valid_name(name) or not is_valid_name(test_path.name):
                 QMessageBox.critical(
                     self,
                     tr("APP_NAME"),
-                    tr("NAME_INVALID_IN_MULTIPLE", name=name, error=str(e)))
+                    tr("NAME_INVALID_IN_MULTIPLE", name=name, chars=forbidden_chars_display))
                 return
 
         selected_lang = self.language_input.currentText()
@@ -1440,7 +1506,7 @@ class MultipleEditEssenceDialog(QDialog):
         # Executor
         self.executor_label = QLabel(tr("EXECUTOR"))
         self.executor_combo = QComboBox()
-        executors = ["Azahar", "Cemu", "Dolphin", "DuckStation", "Eden", "Flycast", "Linux", "MelonDS", "mGBA", "PCSX2", "PPSSPP", "RMG", "RPCS3", "Ryubing", "Snes9x", "UMU", "Wine", "xemu"]
+        executors = ["AudeStation", "Azahar", "Cemu", "Dolphin", "DuckStation", "Eden", "Flycast", "Linux", "MelonDS", "mGBA", "PCSX2", "PPSSPP", "RMG", "RPCS3", "Ryubing", "Snes9x", "UMU", "Wine", "xemu"]
         self.executor_combo.addItem(tr("DO_NOT_CHANGE"))
         self.executor_combo.addItems(executors)
         self.executor_combo.setCurrentIndex(0)
@@ -2438,22 +2504,36 @@ class ShortcutManager(QDialog):
         desktop_dir = Path(self.desktop_dir_input.text().strip())
         applications_dir = Path(self.applications_dir_input.text().strip())
 
-        # Create desktop directory if it doesn't exist
+        # Create desktop directory if it doesn't exist and test write access
         try:
             desktop_dir.mkdir(parents=True, exist_ok=True)
+            test_file = desktop_dir / ".meganimus_test"
+            test_file.touch()
+            test_file.unlink()
         except Exception:
             QMessageBox.warning(
                 self,
                 tr("APP_NAME"),
-                tr("ERROR_CREATING_SHORTCUTS_LOCATION", path=desktop_dir))
+                tr("PERMISSION_DENIED_PATH", path=desktop_dir))
             return
 
-        # Check if applications directory exists
+        # Check if applications directory exists and test write access
         if not applications_dir.exists():
             QMessageBox.warning(
                 self,
                 tr("APP_NAME"),
-                tr("ERROR_CREATING_SHORTCUTS_LOCATION", path=applications_dir))
+                tr("PERMISSION_DENIED_PATH", path=applications_dir))
+            return
+
+        try:
+            test_file = applications_dir / ".meganimus_test"
+            test_file.touch()
+            test_file.unlink()
+        except Exception:
+            QMessageBox.warning(
+                self,
+                tr("APP_NAME"),
+                tr("PERMISSION_DENIED_PATH", path=applications_dir))
             return
 
         old_desktop_dir = Path(self.shortcut_manager_info.get("desktop_dir", ""))
@@ -2546,6 +2626,7 @@ class ShortcutManager(QDialog):
 
         # Executor arguments
         executors_args = {
+            "AudeStation": {"executor_args": "-fullscreen"},
             "Azahar": {"executor_args": "-f"},
             "Cemu": {"executor_args": "-f -g"},
             "Dolphin": {"executor_args": "--batch -e"},
@@ -2610,6 +2691,13 @@ class ShortcutManager(QDialog):
         if not gui_path or not Path(gui_path).exists():
             gui_path = "applications-games"
 
+        if executor == "Linux":
+            generic_name = tr("GENERIC_NAME_LINUX")
+        elif executor in ("Wine", "UMU"):
+            generic_name = tr("GENERIC_NAME_WINDOWS")
+        else:
+            generic_name = tr("GENERIC_NAME_CONSOLE")
+
         # Build content lines
         content_lines = [
             "[Desktop Entry]",
@@ -2621,7 +2709,8 @@ class ShortcutManager(QDialog):
             "Type=Application",
             "StartupNotify=true",
             "Terminal=false",
-            f"Comment={tr('SHORTCUT_COMMENT', name=name, executor=executor)}"
+            f"Comment={tr('SHORTCUT_COMMENT', name=name, executor=executor)}",
+            f"GenericName={generic_name}",
         ]
 
         # Add Path and StartupWMClass only for Wine or UMU
@@ -2641,7 +2730,6 @@ class Meganimus(QMainWindow):
     def __init__(self):
         super().__init__()
         settings = load_settings()
-        start_minimized = settings["window"].get("start_minimized", False)
         wanted = settings["design"].get("qt_style")
 
         size = settings["window"].get("windowSize")
@@ -2655,6 +2743,7 @@ class Meganimus(QMainWindow):
             QApplication.setStyle(wanted)
         self.setWindowTitle(tr("APP_NAME"))
         self.setMinimumSize(300, 160)
+        self.setAcceptDrops(True)
         self.essence_process = None
 
         # Add the icon to the main window
@@ -2684,7 +2773,7 @@ class Meganimus(QMainWindow):
         self.toolbar = QToolBar()
         self.toolbar.setMovable(False)
         self.toolbar.setFloatable(False)
-        self.toolbar.setVisible(settings["design"].get("toolbar_visible", True))
+        self.toolbar.toggleViewAction().setVisible(False)
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, self.toolbar)
 
         # MenuBar
@@ -2752,12 +2841,6 @@ class Meganimus(QMainWindow):
         self.main_layout = QVBoxLayout()
         self.central_widget.setLayout(self.main_layout)
 
-        if not settings["design"].get("toolbar_visible", True):
-            self.central_widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-            self.central_widget.customContextMenuRequested.connect(self.show_global_context_menu)
-
-        self.toolbar.visibilityChanged.connect(self.save_toolbar_visibility)
-
         self.essence_list_widget = QListWidget()
         self.essence_list_widget.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
 
@@ -2817,39 +2900,100 @@ class Meganimus(QMainWindow):
         self.search_widget.setVisible(visible)
         self.executor_filter.setCurrentIndex(settings["design"].get("executor_filter_index", 0))
 
-        # ===== Context menu =====
-        self.global_context_menu = QMenu(self)
-        self.global_context_menu.clear()
-        # Menu of toolbar
-        self.global_context_menu.addAction(self.add_essence_action)
-        self.global_context_menu.addAction(self.edit_essence_action)
-        self.global_context_menu.addAction(self.transfer_arts_action)
-        self.global_context_menu.addAction(self.search_action)
-        self.global_context_menu.addSeparator()
-
-        start_minimized = settings["window"].get("start_minimized", False)
-        if start_minimized:
-            self.hide()
-        elif settings["window"].get("isFullScreen", False):
+        if settings["window"].get("isFullScreen", False):
             self.showFullScreen()
         elif settings["window"].get("isMaximized", False):
             self.showMaximized()
         else:
             self.show()
 
-    def save_toolbar_visibility(self, visible):
-        settings = load_settings()
-        settings["design"]["toolbar_visible"] = visible
-        save_settings(settings)
+    def dragEnterEvent(self, event):
+        urls = event.mimeData().urls()
+        if len(urls) == 1 and urls[0].isLocalFile():
+            path_obj = Path(get_host_path(urls[0].toLocalFile()))
+            if path_obj.is_file() or path_obj.is_dir():
+                event.acceptProposedAction()
+                return
+        event.ignore()
 
-        if not visible:
-            self.central_widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-            self.central_widget.customContextMenuRequested.connect(self.show_global_context_menu)
-        else:
-            self.central_widget.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+    def dropEvent(self, event):
+        urls = event.mimeData().urls()
+        if len(urls) != 1 or not urls[0].isLocalFile():
+            event.ignore()
+            return
 
-    def show_global_context_menu(self, position):
-        self.global_context_menu.exec(self.essence_list_widget.mapToGlobal(position))
+        path_str = get_host_path(urls[0].toLocalFile())
+        path_obj = Path(path_str)
+        if not (path_obj.is_file() or path_obj.is_dir()):
+            event.ignore()
+            return
+
+        name = path_obj.stem.strip()
+        safe_name = name.replace(" ", "_").lower()
+        essence_file = meganimus_config_dir / f"essence-info-{safe_name}.toml"
+
+        # Check if parent folder matches an emulator executor (excluding Linux, Wine, UMU)
+        auto_executors_map = {
+            e.lower(): e for e in [
+                "AudeStation", "Azahar", "Cemu", "Dolphin", "DuckStation", "Eden",
+                "Flycast", "MelonDS", "mGBA", "PCSX2", "PPSSPP", "RMG", "RPCS3",
+                "Ryubing", "Snes9x", "xemu"
+            ]
+        }
+        matched_executor = auto_executors_map.get(path_obj.parent.name.lower())
+
+        # Auto-create silently only if parent folder matches an allowed executor and name is valid/unique
+        if (
+            matched_executor
+            and is_valid_name(name)
+            and is_valid_name(essence_file.name)
+            and not essence_file.exists()
+        ):
+            essence_data = {
+                "name": name,
+                "executor": matched_executor,
+                "game_path": path_str,
+                "wineprefix": "",
+                "gui_path": "",
+                "language": "",
+                "show_fps": False,
+                "env_vars": "",
+                "essence_args": "",
+            }
+
+            try:
+                with open(essence_file, "w", encoding="utf-8") as f:
+                    dump_toml(essence_data, f)
+                self.load_essences()
+                items = self.essence_list_widget.findItems(name, Qt.MatchFlag.MatchFixedString)
+                if items:
+                    self.essence_list_widget.setCurrentItem(items[0])
+                event.acceptProposedAction()
+                return
+            except Exception:
+                pass
+
+        # Otherwise, open AddEssenceDialog prefilled
+        is_windows_exec = path_obj.is_file() and path_obj.suffix.lower() in {".exe", ".msi"}
+        wineprefix = ""
+        if is_windows_exec:
+            prefix_path = path_obj.parent
+            while prefix_path != prefix_path.parent:
+                if prefix_path.name.lower() == "drive_c":
+                    wineprefix = str(prefix_path.parent)
+                    break
+                prefix_path = prefix_path.parent
+
+        prefill = {
+            "name": name,
+            "executor": matched_executor or ("Wine" if is_windows_exec else "Linux"),
+            "game_path": path_str,
+            "wineprefix": wineprefix,
+        }
+
+        event.acceptProposedAction()
+        dialog = AddEssenceDialog(self, prefill_data=prefill)
+        dialog.exec()
 
     def update_icon_size(self):
         settings = load_settings()
@@ -2892,7 +3036,6 @@ class Meganimus(QMainWindow):
         settings["window"]["windowSize"] = [self.size().width(), self.size().height()]
         settings["window"]["isMaximized"] = self.isMaximized()
         settings["window"]["isFullScreen"] = self.isFullScreen()
-        settings["window"]["start_minimized"] = not self.isVisible()
         save_settings(settings)
         QApplication.quit()
 
@@ -2963,6 +3106,9 @@ class Meganimus(QMainWindow):
         if not meganimus_config_dir.exists():
             return
 
+        layout_mode = load_settings()["design"].get("layout_mode", "classic")
+        default_icon = qta.icon('mdi.gamepad') if layout_mode != "list" else None
+
         essence_files = sorted(meganimus_config_dir.glob("essence-info-*.toml"))
         essences = []
 
@@ -2974,7 +3120,7 @@ class Meganimus(QMainWindow):
 
                 essences.append((essence_data, essence_file))
 
-                item = self.add_essence_to_list(essence_data)
+                item = self.add_essence_to_list(essence_data, layout_mode, default_icon)
                 item.setData(Qt.ItemDataRole.UserRole, essence_file)
 
                 if selected_essence_file and selected_essence_file == essence_file:
@@ -3000,7 +3146,7 @@ class Meganimus(QMainWindow):
 
         selected_executor_text = self.executor_filter.currentText()
 
-        executors = ["Azahar", "Cemu", "Dolphin", "DuckStation", "Eden", "Flycast", "Linux", "MelonDS", "mGBA", "PCSX2", "PPSSPP", "RMG", "RPCS3", "Ryubing", "Snes9x", "UMU", "Wine", "xemu"]
+        executors = ["AudeStation", "Azahar", "Cemu", "Dolphin", "DuckStation", "Eden", "Flycast", "Linux", "MelonDS", "mGBA", "PCSX2", "PPSSPP", "RMG", "RPCS3", "Ryubing", "Snes9x", "UMU", "Wine", "xemu"]
         used_executors = set(essence_data.get("executor", "Linux") for essence_data, _ in essences)
         self.executor_filter.clear()
         self.executor_filter.addItem(tr("ALL_ESSENCES"))
@@ -3016,7 +3162,8 @@ class Meganimus(QMainWindow):
 
     def fix_essence_paths(self):
         # Fix paths in all essences if they don't match current meganimus_dir
-        current_base = str(meganimus_home_dir)
+        current_meganimus_dir = str(meganimus_dir)
+        markers = ("/App/Meganimus/", "/io.github.kyuyrii.meganimus/data/Meganimus/")
 
         for toml_file in meganimus_config_dir.glob("essence-info-*.toml"):
             try:
@@ -3025,11 +3172,15 @@ class Meganimus(QMainWindow):
                 modified = False
 
                 for field in ['game_path', 'wineprefix', 'gui_path']:
-                    if field in data and '/App/Meganimus/' in data[field]:
-                        old_base = data[field].split('/App/Meganimus/')[0]
-                        if old_base != current_base:
-                            data[field] = data[field].replace(old_base, current_base, 1)
-                            modified = True
+                    val = data.get(field, "")
+                    for marker in markers:
+                        if marker in val:
+                            suffix = val.split(marker, 1)[1]
+                            new_val = f"{current_meganimus_dir}/{suffix}"
+                            if new_val != val:
+                                data[field] = new_val
+                                modified = True
+                            break
 
                 if modified:
                     with open(toml_file, 'w', encoding='utf-8') as f:
@@ -3062,7 +3213,7 @@ class Meganimus(QMainWindow):
             return item.text()
         return None
 
-    def add_essence_to_list(self, essence_data):
+    def add_essence_to_list(self, essence_data, layout_mode, default_icon):
         essence_name = essence_data['name']
         executor_name = essence_data.get("executor", "Linux")
 
@@ -3075,32 +3226,30 @@ class Meganimus(QMainWindow):
         font.setBold(True)
         item.setFont(font)
 
-        layout_mode = settings["design"].get("layout_mode", "classic")
-        gui_path_to_use = essence_data.get("gui_path")
+        if layout_mode != "list":
+            icon = None
+            gui_path_to_use = essence_data.get("gui_path")
 
-        # Art as an icon
-        icon = None
-        if gui_path_to_use:
-            gui_file = Path(gui_path_to_use)
-            if gui_file.exists():
-                pixmap = QPixmap(str(gui_file))
-                if not pixmap.isNull():
-                    pixmap = pixmap.scaled(
-                        self.essence_list_widget.iconSize(),
-                        Qt.AspectRatioMode.KeepAspectRatio,
-                        Qt.TransformationMode.SmoothTransformation
-                    )
-                    icon = QIcon()
-                    icon.addPixmap(pixmap, QIcon.Mode.Normal, QIcon.State.Off)
-                    icon.addPixmap(pixmap, QIcon.Mode.Selected, QIcon.State.Off)
-                    icon.addPixmap(pixmap, QIcon.Mode.Active, QIcon.State.Off)
-                    icon.addPixmap(pixmap, QIcon.Mode.Disabled, QIcon.State.Off)
+            if gui_path_to_use:
+                gui_file = Path(gui_path_to_use)
+                if gui_file.exists():
+                    target_size = self.essence_list_widget.iconSize()
+                    reader = QImageReader(str(gui_file))
+                    orig_size = reader.size()
+                    if orig_size.isValid():
+                        reader.setScaledSize(orig_size.scaled(target_size, Qt.AspectRatioMode.KeepAspectRatio))
+                    img = reader.read()
+                    if not img.isNull():
+                        pixmap = QPixmap.fromImage(img)
+                        icon = QIcon()
+                        for mode in (QIcon.Mode.Normal, QIcon.Mode.Selected, QIcon.Mode.Active, QIcon.Mode.Disabled):
+                            icon.addPixmap(pixmap, mode, QIcon.State.Off)
 
-        if icon is None:
-            icon = qta.icon('mdi.gamepad')
+            if icon is None:
+                icon = default_icon
 
-        if layout_mode != "list" and icon is not None:
-            item.setIcon(icon)
+            if icon is not None:
+                item.setIcon(icon)
 
         self.essence_list_widget.addItem(item)
         return item
@@ -3230,6 +3379,15 @@ class Meganimus(QMainWindow):
             path = Path(game_path).parent if game_path else None
 
         if path and path.exists():
+            try:
+                next(path.iterdir(), None)
+            except PermissionError:
+                QMessageBox.warning(
+                    self,
+                    tr("APP_NAME"),
+                    tr("PERMISSION_DENIED_PATH", path=str(path)))
+                return
+
             QProcess.startDetached("xdg-open", [str(path)])
         else:
             QMessageBox.critical(
@@ -3378,16 +3536,18 @@ if __name__ == "__main__":
     # The application ID is needed so that Wayland can find the icon.
     app.setDesktopFileName(APP_ID)
 
-    # Server for single instance
-    def handle_new_connection():
-        socket = window.server.nextPendingConnection()
-        if socket.waitForReadyRead(1000):
-            data = socket.readAll().data().decode("utf-8").strip()
-            if data == "--heartbeat":
-                socket.write(b"alive")
-                socket.flush()
-                socket.waitForBytesWritten(300)
-        socket.disconnectFromServer()
+    cli_command = "--close-meganimus" if "--close-meganimus" in sys.argv else None
+
+    def send_to_running_instance(message: str) -> bool:
+        socket = QLocalSocket()
+        socket.connectToServer(APP_ID)
+        if socket.waitForConnected(300):
+            socket.write(message.encode("utf-8"))
+            socket.flush()
+            socket.waitForBytesWritten(300)
+            socket.disconnectFromServer()
+            return True
+        return False
 
     def is_instance_alive() -> bool:
         socket = QLocalSocket()
@@ -3403,15 +3563,31 @@ if __name__ == "__main__":
         QLocalServer.removeServer(APP_ID)
         return False
 
-    # If another instance is already running, exit
+    # If another instance is already running, forward command and exit
     if is_instance_alive():
+        if cli_command:
+            send_to_running_instance(cli_command)
+        sys.exit(0)
+
+    if cli_command == "--close-meganimus":
         sys.exit(0)
 
     window = Meganimus()
+
+    def handle_new_connection():
+        socket = window.server.nextPendingConnection()
+        if socket.waitForReadyRead(1000):
+            data = socket.readAll().data().decode("utf-8").strip()
+            if data == "--heartbeat":
+                socket.write(b"alive")
+                socket.flush()
+                socket.waitForBytesWritten(300)
+            elif data == "--close-meganimus":
+                window.close()
+        socket.disconnectFromServer()
 
     window.server = QLocalServer(window)
     window.server.listen(APP_ID)
     window.server.newConnection.connect(handle_new_connection)
 
     sys.exit(app.exec())
-
