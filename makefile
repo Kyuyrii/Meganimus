@@ -12,4 +12,4 @@ uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/share/applications/io.github.kyuyrii.meganimus.desktop
 	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/io.github.kyuyrii.meganimus.svg
 	rm -f $(DESTDIR)$(PREFIX)/share/metainfo/io.github.kyuyrii.meganimus.metainfo.xml
-	rm -rf $(DESTDIR)$(PREFIX)/share/Meganimus/translation
+	rm -rf $(DESTDIR)$(PREFIX)/share/Meganimus

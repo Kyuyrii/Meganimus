@@ -30,6 +30,16 @@
     </p>
   </description>
   <releases>
+    <release version="11.0" date="2026-12-14">
+      <description>
+        <ul>
+          <li>Removed the option to choose the Qt style.</li>
+          <li>Layout mode will change immediately, instead of requiring a restart of the app.</li>
+          <li>QtAwesome icons are no longer used.</li>
+          <li>And some other adjustments.</li>
+        </ul>
+      </description>
+    </release>
     <release version="10.0" date="2026-12-10">
       <description>
         <ul>
@@ -63,7 +73,7 @@
   </branding>
   <screenshots>
     <screenshot type="default">
-      <image width="1568" height="900">https://raw.githubusercontent.com/Kyuyrii/Meganimus/775f6127cc52f68231851089a65b710aa1a470d7/metainfo/meganimus_lubuntu.png</image>
+      <image width="1568" height="900">https://raw.githubusercontent.com/Kyuyrii/Meganimus/c2043c841c3dfae9ac9cfa82e7bf667999d6a36b/metainfo/meganimus_lubuntu.png</image>
       <caption>Meganimus on Lubuntu</caption>
     </screenshot>
   </screenshots>

@@ -5,7 +5,7 @@ ABOUT_TEXT_HTML = """<b>Meganimus</b><br>
 A game shortcut creator.<br>
 Made with PySide6 and QtWidgets.<br>
 Version: {__version__}<br>
-License: <a href='https://www.gnu.org/licenses/gpl-3.0.html.en'>GPLv3</a><br>
+License: <a href='https://www.gnu.org/licenses/gpl-3.0.html'>GPLv3</a><br>
 Created by {__creator__}<br>
 Code origin: <a href='https://github.com/Kyuyrii/Meganimus'>Meganimus Repository</a>"""
 ADD_FILES = "Add files"
@@ -20,7 +20,6 @@ AUTO_TRANSFER_IN_PROGRESS = "Transferring images"
 AUTO_TRANSFER_NO_MISSING_ICONS = "All essences already have icon"
 BROWSE_BUTTON = "Browse"
 CANCEL_BUTTON = "Cancel"
-CAT_FRAPPE_THEME = "Catppuccin Frappé theme"
 CHANGES_SAVED = "Changes have been saved."
 CONTENT = "Content"
 CREATE_ESSENCE = "Create essence"
@@ -78,7 +77,6 @@ OPEN_MEGANIMUS_DIR = "Open Meganimus folder"
 OPEN_PATH_ERROR = "Could not find this path on your device:<br>{path}"
 ORIGIN = "Origin"
 PERMISSION_DENIED_PATH = "This path cannot be accessed:<br><b>{path}</b><br>Check its existence and permissions"
-QT_STYLE = "Qt style"
 REMOVE = "Remove"
 REMOVE_MULTIPLE_ESSENCES = "Remove multiple essences"
 REMOVE_SELECTED = "Remove selected"
