@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 from functools import partial
 import ast
+import zipfile
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -25,7 +26,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "11.0" + __package_type__
+__version__ = "12.0" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_ID = "io.github.kyuyrii.meganimus"
@@ -177,7 +178,7 @@ def tr(key, **kwargs):
 try:
     from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QListWidget, QPushButton, QMessageBox, QToolBar, QDialog, QGridLayout, QLabel,
     QLineEdit, QHBoxLayout, QFileDialog, QComboBox, QCheckBox, QListWidgetItem, QButtonGroup, QSplitter, QScrollArea,
-    QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QListView, QSpinBox, QTextEdit, QProgressDialog, QTabWidget)
+    QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QListView, QSpinBox, QTextEdit, QProgressDialog, QTabWidget, QProgressBar)
     from PySide6.QtCore import Qt, QThread, Signal, QSize, QEvent, QTranslator, QLibraryInfo, QProcess
     from PySide6.QtGui import QAction, QIcon, QImageReader, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor
     from PySide6.QtNetwork import QLocalServer, QLocalSocket
@@ -267,7 +268,10 @@ def get_host_path(virtual_path):
 
     host_path_obj = Path(host_path)
 
-    if host_path_obj.name == sub_parts[-1]:
+    if host_path_obj.name == sub_parts[0]:
+        sub_parts = sub_parts[1:]
+
+    if not sub_parts:
         return host_path
 
     return str(host_path_obj / Path(*sub_parts))
@@ -387,7 +391,7 @@ def save_settings(data: dict) -> None:
     with open(meganimus_settings_file, "w", encoding="utf-8") as f:
         dump_toml(data, f)
 
-forbidden_chars = set('/\\"$`%\n\r\0')
+forbidden_chars = set('/\\"$`%\n\r\0\u2044\u2215')
 forbidden_chars_display = " ".join(c for c in sorted(forbidden_chars) if c.isprintable())
 
 def is_valid_name(name: str) -> bool:
@@ -922,7 +926,7 @@ class AddEssenceDialog(QDialog):
             # Check for duplicate essence name
             old_safe_name = self.essence_data.get("name", "").replace(" ", "_").lower() if self.essence_data else ""
             if essence_file.exists() and safe_essence_name != old_safe_name:
-                QMessageBox.warning(self, tr("APP_NAME"), tr("ESSENCE_ALREADY_EXISTS"))
+                QMessageBox.warning(self, tr("APP_NAME"), tr("ESSENCE_ALREADY_EXISTS", name=essence_data["name"]))
                 return
 
             # gui_path
@@ -1024,7 +1028,7 @@ class AddEssenceDialog(QDialog):
         self.accept()
 
 class MultipleCreateEssencesDialog(QDialog):
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, prefill_items=None, prefill_executor=None):
         super().__init__(parent)
         self.setWindowTitle(tr("MULTIPLE_ESSENCE_CREATOR"))
         self.resize(700, 550)
@@ -1040,6 +1044,10 @@ class MultipleCreateEssencesDialog(QDialog):
         self.executor_combo = QComboBox()
         executors = ["AudeStation", "Azahar", "Cemu", "Dolphin", "DuckStation", "Eden", "Flycast", "Linux", "MelonDS", "mGBA", "PCSX2", "PPSSPP", "RMG", "RPCS3", "Ryubing", "Snes9x", "UMU", "Wine", "xemu"]
         self.executor_combo.addItems(executors)
+        if prefill_executor:
+            idx = self.executor_combo.findText(prefill_executor)
+            if idx != -1:
+                self.executor_combo.setCurrentIndex(idx)
         top_grid.addWidget(executor_label, 0, 0)
         top_grid.addWidget(self.executor_combo, 0, 1)
 
@@ -1052,9 +1060,15 @@ class MultipleCreateEssencesDialog(QDialog):
 
         self.main_layout.addLayout(top_grid)
 
-        # Checkbox for auto wineprefix
+        # Checkboxes for automatic wineprefix
+        self.beside_exe_wineprefix_cb = QCheckBox(tr("USE_BESIDE_EXE_WINEPREFIX_FOR_ALL"))
+        self.main_layout.addWidget(self.beside_exe_wineprefix_cb)
+
         self.auto_wineprefix_cb = QCheckBox(tr("USE_AUTO_WINEPREFIX_FOR_ALL"))
         self.main_layout.addWidget(self.auto_wineprefix_cb)
+
+        self.beside_exe_wineprefix_cb.stateChanged.connect(partial(QCheckBox.setDisabled, self.auto_wineprefix_cb))
+        self.auto_wineprefix_cb.stateChanged.connect(partial(QCheckBox.setDisabled, self.beside_exe_wineprefix_cb))
 
         # TreeWidget for multiple essences
         self.file_list = QTreeWidget()
@@ -1085,6 +1099,10 @@ class MultipleCreateEssencesDialog(QDialog):
         self.main_layout.addLayout(save_layout)
 
         self.paths = []
+
+        if prefill_items:
+            for item_data in prefill_items:
+                self.add_file_item(item_data["path"], custom_name=item_data.get("name"))
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -1136,7 +1154,7 @@ class MultipleCreateEssencesDialog(QDialog):
             self.file_list.takeTopLevelItem(index)
             self.paths.remove(selected.path)
 
-    def add_file_item(self, path):
+    def add_file_item(self, path, custom_name=None):
         if path in self.paths:
             return
         self.paths.append(path)
@@ -1149,7 +1167,7 @@ class MultipleCreateEssencesDialog(QDialog):
 
         # Essence name
         path_obj = Path(path)
-        default_name = path_obj.name if path_obj.is_dir() else path_obj.stem
+        default_name = custom_name if custom_name else (path_obj.name if path_obj.is_dir() else path_obj.stem)
         name_layout = QHBoxLayout()
         name_label = QLabel(tr("ESSENCE_NAME"))
         name_input = QLineEdit(default_name)
@@ -1223,7 +1241,7 @@ class MultipleCreateEssencesDialog(QDialog):
                 QMessageBox.warning(
                     self,
                     tr("APP_NAME"),
-                    tr("ESSENCE_IN_MULTIPLE_CREATE_ALREADY_EXISTS", name=name))
+                    tr("ESSENCE_ALREADY_EXISTS", name=name))
                 return
 
             if not is_valid_name(name) or not is_valid_name(test_path.name):
@@ -1247,13 +1265,18 @@ class MultipleCreateEssencesDialog(QDialog):
             manual_prefix = item.wineprefix_input.text().strip()
             prefix_path = Path(manual_prefix) if manual_prefix else ""
 
-            if executor in ["Wine", "UMU"] and self.auto_wineprefix_cb.isChecked():
-                search_path = Path(item.path).parent
-                while search_path != search_path.parent:
-                    if search_path.name.lower() == "drive_c":
-                        prefix_path = search_path.parent
-                        break
-                    search_path = search_path.parent
+            if executor in ["Wine", "UMU"]:
+                if self.beside_exe_wineprefix_cb.isChecked():
+                    item_path_obj = Path(item.path)
+                    base_dir = item_path_obj if item_path_obj.is_dir() else item_path_obj.parent
+                    prefix_path = base_dir / "wineprefix"
+                elif self.auto_wineprefix_cb.isChecked():
+                    search_path = Path(item.path).parent
+                    while search_path != search_path.parent:
+                        if search_path.name.lower() == "drive_c":
+                            prefix_path = search_path.parent
+                            break
+                        search_path = search_path.parent
 
             # Save TOML
             try:
@@ -2776,6 +2799,520 @@ class ShortcutManager(QDialog):
         except Exception as e:
             print(f"[Meganimus]: Error creating {desktop_file}: {e}")
 
+class GogExtractWorker(QThread):
+    progress = Signal(int)
+    item_started = Signal(str)
+    finished_extract = Signal(list, list)
+
+    def __init__(self, files, dest_dir: Path, platform: str, file_type: str):
+        super().__init__()
+        self.files = files
+        self.dest_dir = dest_dir
+        self.platform = platform
+        self.file_type = file_type
+        self._is_cancelled = False
+        self._current_proc = None
+
+    def cancel(self):
+        self._is_cancelled = True
+        proc = self._current_proc
+        if proc and proc.poll() is None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+    def _read_gameinfo_name(self, game_folder: Path) -> str:
+        gameinfo = game_folder / "gameinfo"
+        try:
+            return gameinfo.read_text(encoding="utf-8", errors="replace").splitlines()[0].strip()
+        except Exception:
+            return ""
+
+    def _read_goggame_info(self, game_folder: Path):
+        candidates = []
+        for info in game_folder.rglob("goggame-*.info"):
+            try:
+                candidates.append((json.loads(info.read_text(encoding="utf-8")), info))
+            except Exception:
+                continue
+
+        if not candidates:
+            return None, None
+
+        for data, info in candidates:
+            if str(data.get("gameId", "")) == str(data.get("rootGameId", "")):
+                return data, info
+        return candidates[0]
+
+    def _resolve_game_entry(self, final_dir: Path) -> tuple[str, str]:
+        if self.platform == "linux":
+            name = self._read_gameinfo_name(final_dir)
+            start_sh = final_dir / "start.sh"
+            exec_path = start_sh if start_sh.is_file() else next(final_dir.glob("*.sh"), None)
+            return name, str(exec_path) if exec_path else ""
+
+        info, info_path = self._read_goggame_info(final_dir)
+        name = (info.get("name") or "").strip() if info else ""
+        exec_path = None
+
+        if info and info_path:
+            for task in info.get("playTasks", []):
+                if task.get("isPrimary") and task.get("type") == "FileTask":
+                    candidate = info_path.parent / task.get("path", "")
+                    if candidate.is_file():
+                        exec_path = candidate
+                        break
+
+        if not exec_path:
+            exec_path = next(final_dir.rglob("*.exe"), None)
+
+        return name, str(exec_path) if exec_path else ""
+
+    def _emit_overall(self, item_idx: int, item_ratio: float):
+        total = max(len(self.files), 1)
+        percent = int(((item_idx + min(max(item_ratio, 0.0), 1.0)) / total) * 100)
+        self.progress.emit(min(percent, 100))
+
+    def _move_contents(self, src_dir: Path, dst_dir: Path):
+        for entry in src_dir.iterdir():
+            dest = dst_dir / entry.name
+            if dest.exists():
+                if dest.is_dir():
+                    shutil.rmtree(dest, ignore_errors=True)
+                else:
+                    dest.unlink(missing_ok=True)
+            shutil.move(str(entry), str(dest))
+
+    def _extract_linux_sh(self, sh_file: Path, target_dir: Path, item_idx: int):
+        cache_base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "Meganimus"
+        extract_root = cache_base / "gog_extract"
+        shutil.rmtree(extract_root, ignore_errors=True)
+        extract_root.mkdir(parents=True, exist_ok=True)
+
+        try:
+            with zipfile.ZipFile(sh_file, "r") as zf:
+                members = zf.infolist()
+                total_bytes = max(sum(m.file_size for m in members), 1)
+                extracted_bytes = 0
+                last_percent = -1
+
+                for member in members:
+                    if self._is_cancelled:
+                        return
+
+                    out_path = extract_root / member.filename
+                    if member.is_dir():
+                        out_path.mkdir(parents=True, exist_ok=True)
+                        continue
+
+                    out_path.parent.mkdir(parents=True, exist_ok=True)
+                    with zf.open(member, "r") as src, out_path.open("wb") as dst:
+                        while True:
+                            if self._is_cancelled:
+                                return
+                            chunk = src.read(1024 * 1024)
+                            if not chunk:
+                                break
+                            dst.write(chunk)
+                            extracted_bytes += len(chunk)
+                            cur_percent = int((extracted_bytes / total_bytes) * 99)
+                            if cur_percent != last_percent:
+                                last_percent = cur_percent
+                                self._emit_overall(item_idx, cur_percent / 100.0)
+
+            noarch = next((p for p in extract_root.rglob("noarch") if p.is_dir()), None)
+            if not noarch:
+                raise RuntimeError(f"'noarch' directory not found in {sh_file.name}")
+
+            target_dir.mkdir(parents=True, exist_ok=True)
+            self._move_contents(noarch, target_dir)
+        finally:
+            shutil.rmtree(cache_base, ignore_errors=True)
+
+        for script in target_dir.rglob("*.sh"):
+            try:
+                script.chmod(0o755)
+            except Exception:
+                pass
+
+        game_subdir = target_dir / "game"
+        if game_subdir.is_dir():
+            for entry in game_subdir.iterdir():
+                if entry.is_file() and not entry.suffix:
+                    try:
+                        entry.chmod(0o755)
+                    except Exception:
+                        pass
+
+    def _extract_windows_exe(self, exe_file: Path, target_dir: Path, item_idx: int):
+        with exe_file.open("rb"):
+            pass
+
+        target_dir.mkdir(parents=True, exist_ok=True)
+        proc = subprocess.Popen(
+            ["innoextract", "--gog", "--progress", "--output-dir", str(target_dir), str(exe_file)],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+        )
+        self._current_proc = proc
+        output_lines = []
+        try:
+            assert proc.stdout is not None
+            for line in proc.stdout:
+                if self._is_cancelled:
+                    proc.terminate()
+                    break
+                output_lines.append(line)
+                m = re.search(r'(\d{1,3}(?:\.\d+)?)\s*%', line)
+                if m:
+                    self._emit_overall(item_idx, float(m.group(1)) / 100.0)
+
+            proc.wait()
+        finally:
+            self._current_proc = None
+
+        if not self._is_cancelled and proc.returncode != 0:
+            err_msg = "".join(output_lines[-5:]).strip()
+            raise RuntimeError(err_msg or f"innoextract exited with code {proc.returncode}")
+
+        app_dir = target_dir / "app"
+        if app_dir.is_dir():
+            self._move_contents(app_dir, target_dir)
+
+        for junk_dir in ("app", "tmp", "__redist", "commonappdata"):
+            junk_path = target_dir / junk_dir
+            if junk_path.is_dir():
+                shutil.rmtree(junk_path, ignore_errors=True)
+
+    def run(self):
+        extracted_games, errors = [], []
+
+        for idx, file_str in enumerate(self.files):
+            if self._is_cancelled:
+                break
+
+            file_path = Path(file_str)
+            self.item_started.emit(file_str)
+
+            target_dir = self.dest_dir if self.file_type == "dlc" else self.dest_dir / file_path.stem
+            existed_before = target_dir.exists()
+
+            try:
+                if self.platform == "linux":
+                    self._extract_linux_sh(file_path, target_dir, idx)
+                else:
+                    self._extract_windows_exe(file_path, target_dir, idx)
+
+                if self._is_cancelled:
+                    if self.file_type == "game" and not existed_before and target_dir.exists():
+                        shutil.rmtree(target_dir, ignore_errors=True)
+                    break
+
+                if self.file_type == "game":
+                    official_name, exec_path = self._resolve_game_entry(target_dir)
+                    final_dir = target_dir
+
+                    if official_name and official_name != target_dir.name:
+                        renamed_dir = self.dest_dir / official_name
+                        if not renamed_dir.exists():
+                            try:
+                                target_dir.rename(renamed_dir)
+                                final_dir = renamed_dir
+                                _, exec_path = self._resolve_game_entry(final_dir)
+                            except OSError:
+                                pass
+
+                    if exec_path:
+                        extracted_games.append({
+                            "name": official_name or final_dir.name,
+                            "path": exec_path,
+                        })
+
+            except Exception as e:
+                if self.file_type == "game" and not existed_before and target_dir.exists():
+                    shutil.rmtree(target_dir, ignore_errors=True)
+                errors.append((file_path.name, str(e)))
+
+            self._emit_overall(idx, 1.0)
+
+        self.finished_extract.emit(extracted_games, errors)
+
+class ExtractGogDialog(QDialog):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(tr("EXTRACT_GOG_GAME"))
+        self.resize(500, 500)
+        self.setAcceptDrops(not (os.environ.get("SNAP") or os.environ.get("container") == "flatpak"))
+        self.worker = None
+        self.has_innoextract = shutil.which("innoextract") is not None
+
+        layout = QVBoxLayout(self)
+
+        # Platform tabs
+        self.tab_widget = QTabWidget()
+        self.file_lists = {}
+
+        self.linux_tree = self._create_platform_tab("Linux", "linux")
+        if self.has_innoextract:
+            self.windows_tree = self._create_platform_tab("Windows", "windows")
+
+        layout.addWidget(self.tab_widget)
+
+        # List management buttons (2x2)
+        grid_buttons = QGridLayout()
+        self.select_files_btn = QPushButton(tr("ADD_FILES"))
+        self.remove_btn = QPushButton(tr("REMOVE"))
+        self.select_folder_btn = QPushButton(tr("ADD_FOLDER"))
+        self.clear_btn = QPushButton(tr("CLEAR_LIST"))
+
+        grid_buttons.addWidget(self.select_files_btn, 0, 0)
+        grid_buttons.addWidget(self.remove_btn, 0, 1)
+        grid_buttons.addWidget(self.select_folder_btn, 1, 0)
+        grid_buttons.addWidget(self.clear_btn, 1, 1)
+        layout.addLayout(grid_buttons)
+
+        # File type section
+        layout.addWidget(QLabel(tr("FILE_TYPE")))
+        self.type_group = QButtonGroup(self)
+        self.radio_game = QRadioButton(tr("GAME"))
+        self.radio_dlc = QRadioButton("DLC")
+        self.type_group.addButton(self.radio_game)
+        self.type_group.addButton(self.radio_dlc)
+        self.radio_game.setChecked(True)
+
+        type_layout = QHBoxLayout()
+        type_layout.addWidget(self.radio_game)
+        type_layout.addWidget(self.radio_dlc)
+        type_layout.addStretch()
+        layout.addLayout(type_layout)
+
+        # Bottom buttons (Start / Cancel)
+        btn_bottom = QHBoxLayout()
+        self.start_btn = QPushButton(tr("START_EXTRACTION"))
+        self.stop_btn = QPushButton(tr("CANCEL_BUTTON"))
+        self.stop_btn.setEnabled(False)
+
+        btn_bottom.addWidget(self.start_btn)
+        btn_bottom.addWidget(self.stop_btn)
+        layout.addLayout(btn_bottom)
+
+        # Progress bar
+        self.progress = QProgressBar()
+        self.progress.setValue(0)
+        layout.addWidget(self.progress)
+
+        # Signals
+        self.select_files_btn.clicked.connect(self.select_files)
+        self.select_folder_btn.clicked.connect(self.select_folder)
+        self.remove_btn.clicked.connect(self.remove_selected)
+        self.clear_btn.clicked.connect(self.clear_list)
+        self.start_btn.clicked.connect(self.start_extraction)
+        self.stop_btn.clicked.connect(self.stop_extraction)
+
+    def _create_platform_tab(self, label: str, platform_key: str) -> QTreeWidget:
+        tab = QWidget()
+        tab_layout = QVBoxLayout(tab)
+        tab_layout.setContentsMargins(0, 0, 0, 0)
+
+        tree = QTreeWidget()
+        tree.setHeaderLabels([tr("SELECTED_FILES")])
+        tree.setColumnCount(1)
+        tree.setRootIsDecorated(False)
+        tree.setSelectionMode(QTreeWidget.SelectionMode.SingleSelection)
+
+        tab_layout.addWidget(tree)
+        self.tab_widget.addTab(tab, label)
+        self.file_lists[platform_key] = tree
+        return tree
+
+    def _current_platform(self) -> str:
+        return "linux" if self.tab_widget.currentIndex() == 0 else "windows"
+
+    def _current_tree(self) -> QTreeWidget:
+        return self.file_lists[self._current_platform()]
+
+    def _iter_tree_items(self, tree: QTreeWidget):
+        for i in range(tree.topLevelItemCount()):
+            yield tree.topLevelItem(i)
+
+    def _allowed_extension(self) -> str:
+        return ".sh" if self._current_platform() == "linux" else ".exe"
+
+    def _add_paths(self, paths) -> bool:
+        ext = self._allowed_extension()
+        tree = self._current_tree()
+        existing = {item.data(0, Qt.ItemDataRole.UserRole) for item in self._iter_tree_items(tree)}
+        added = False
+
+        for path_obj in paths:
+            try:
+                candidates = sorted(path_obj.iterdir()) if path_obj.is_dir() else [path_obj]
+            except PermissionError:
+                continue
+
+            for file_path in candidates:
+                full_path = str(file_path)
+                if file_path.is_file() and file_path.suffix.lower() == ext and full_path not in existing:
+                    item = QTreeWidgetItem([file_path.name])
+                    item.setData(0, Qt.ItemDataRole.UserRole, full_path)
+                    tree.addTopLevelItem(item)
+                    existing.add(full_path)
+                    added = True
+
+        return added
+
+    def dragEnterEvent(self, event):
+        if not self.acceptDrops():
+            event.ignore()
+            return
+        if self.start_btn.isEnabled() and any(u.isLocalFile() for u in event.mimeData().urls()):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event):
+        if not self.acceptDrops() or not self.start_btn.isEnabled():
+            event.ignore()
+            return
+
+        paths = [Path(u.toLocalFile()) for u in event.mimeData().urls() if u.isLocalFile()]
+        if self._add_paths(paths):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def select_files(self):
+        ext = self._allowed_extension()
+        file_filter = tr("GOG_INSTALLER_FILTER", ext=ext)
+        files, _ = QFileDialog.getOpenFileNames(self, tr("SELECT_FILE"), str(meganimus_home_dir), file_filter)
+        self._add_paths(Path(f) for f in files)
+
+    def select_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, tr("SELECT_FOLDER"), str(meganimus_home_dir))
+        if folder:
+            self._add_paths([Path(folder)])
+
+    def remove_selected(self):
+        tree = self._current_tree()
+        selected = tree.selectedItems()
+        if selected:
+            tree.takeTopLevelItem(tree.indexOfTopLevelItem(selected[0]))
+            if tree.topLevelItemCount() == 0:
+                self.progress.setValue(0)
+
+    def clear_list(self):
+        self._current_tree().clear()
+        self.progress.setValue(0)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            return
+        super().keyPressEvent(event)
+
+    def _highlight_current_file(self, file_path: str):
+        tree = self._current_tree()
+        for item in self._iter_tree_items(tree):
+            item.setSelected(item.data(0, Qt.ItemDataRole.UserRole) == file_path)
+
+    def _set_extraction_locked(self, locked: bool):
+        for widget in (
+            self.start_btn, self.select_files_btn, self.select_folder_btn,
+            self.remove_btn, self.clear_btn, self.radio_game, self.radio_dlc
+        ):
+            widget.setEnabled(not locked)
+
+        self.stop_btn.setEnabled(locked)
+        self.tab_widget.tabBar().setEnabled(not locked)
+
+        if not locked:
+            self._current_tree().clearSelection()
+
+    def start_extraction(self):
+        tree = self._current_tree()
+        total = tree.topLevelItemCount()
+        if total == 0:
+            QMessageBox.warning(self, tr("APP_NAME"), tr("NO_FILES_SELECTED"))
+            return
+
+        dest_folder = QFileDialog.getExistingDirectory(
+            self, tr("SELECT_DESTINATION_FOLDER"), str(meganimus_home_dir)
+        )
+        if not dest_folder:
+            return
+
+        dest_dir = Path(dest_folder)
+        files = [item.data(0, Qt.ItemDataRole.UserRole) for item in self._iter_tree_items(tree)]
+        platform = self._current_platform()
+        file_type = "game" if self.radio_game.isChecked() else "dlc"
+
+        self._set_extraction_locked(True)
+        self.progress.setMaximum(100)
+        self.progress.setValue(0)
+
+        self.worker = GogExtractWorker(files, dest_dir, platform, file_type)
+        self.worker.item_started.connect(self._highlight_current_file)
+        self.worker.progress.connect(self.progress.setValue)
+        self.worker.finished_extract.connect(partial(self._on_extraction_finished, platform, file_type))
+        self.worker.start()
+
+    def stop_extraction(self):
+        if self.worker and self.worker.isRunning():
+            self.stop_btn.setEnabled(False)
+            self.worker.cancel()
+
+    def _on_extraction_finished(self, platform: str, file_type: str, extracted_games: list, errors: list):
+        was_cancelled = bool(self.worker and self.worker._is_cancelled)
+        self._set_extraction_locked(False)
+        if self.worker:
+            self.worker.deleteLater()
+            self.worker = None
+
+        if was_cancelled:
+            self.progress.setValue(0)
+            return
+
+        if errors:
+            error_details = "<br><br>".join(
+                f"{name}:<br>{re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', err).replace(chr(10), '<br>')}"
+                for name, err in errors
+            )
+            QMessageBox.warning(self, tr("APP_NAME"), tr("EXTRACTION_ERRORS", errors=error_details))
+            if not extracted_games:
+                return
+
+        if file_type == "dlc":
+            if not errors:
+                QMessageBox.information(self, tr("APP_NAME"), tr("EXTRACTION_COMPLETED"))
+            return
+
+        reply = QMessageBox.question(
+            self,
+            tr("APP_NAME"),
+            tr("EXTRACTION_COMPLETED_ADD_MULTIPLE"),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            executor = "Linux" if platform == "linux" else "Wine"
+            host_games = [
+                {"name": g["name"], "path": get_host_path(g["path"])}
+                for g in extracted_games
+            ]
+            parent_win = self.parent()
+            self.accept()
+            MultipleCreateEssencesDialog(
+                parent_win, prefill_items=host_games, prefill_executor=executor
+            ).exec()
+
+    def closeEvent(self, event):
+        if self.worker and self.worker.isRunning():
+            try:
+                self.worker.finished_extract.disconnect()
+            except Exception:
+                pass
+            self.worker.cancel()
+            self.worker.wait(3000)
+        event.accept()
+
 class Meganimus(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -2855,6 +3392,10 @@ class Meganimus(QMainWindow):
         self.open_meganimus_dir_action = QAction(tr("OPEN_MEGANIMUS_DIR"), self)
         self.open_meganimus_dir_action.triggered.connect(partial(self.open_path, "meganimus_dir"))
         self.extra_menu.addAction(self.open_meganimus_dir_action)
+
+        self.extract_gog_action = QAction(tr("EXTRACT_GOG_GAME"), self)
+        self.extract_gog_action.triggered.connect(self.open_extract_gog_dialog)
+        self.extra_menu.addAction(self.extract_gog_action)
 
         self.settings_action = QAction(tr("MEGANIMUS_SETTINGS"), self)
         self.settings_action.triggered.connect(self.open_settings)
@@ -3509,6 +4050,10 @@ class Meganimus(QMainWindow):
                 self,
                 tr("APP_NAME"),
                 tr("OPEN_PATH_ERROR", path=str(path) if path else ""))
+
+    def open_extract_gog_dialog(self):
+        dialog = ExtractGogDialog(self)
+        dialog.exec()
 
     def open_settings(self):
         dialog = SettingsDialog(self)
