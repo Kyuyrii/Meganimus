@@ -26,7 +26,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "12.0" + __package_type__
+__version__ = "13.0" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_ID = "io.github.kyuyrii.meganimus"
@@ -2875,23 +2875,28 @@ class GogExtractWorker(QThread):
         self.progress.emit(min(percent, 100))
 
     def _move_contents(self, src_dir: Path, dst_dir: Path):
+        dst_dir.mkdir(parents=True, exist_ok=True)
         for entry in src_dir.iterdir():
             dest = dst_dir / entry.name
-            if dest.exists():
-                if dest.is_dir():
-                    shutil.rmtree(dest, ignore_errors=True)
-                else:
-                    dest.unlink(missing_ok=True)
-            shutil.move(str(entry), str(dest))
+            if entry.is_dir() and dest.is_dir():
+                self._move_contents(entry, dest)
+                entry.rmdir()
+            else:
+                if dest.exists():
+                    if dest.is_dir():
+                        shutil.rmtree(dest, ignore_errors=True)
+                    else:
+                        dest.unlink(missing_ok=True)
+                shutil.move(str(entry), str(dest))
 
     def _extract_linux_sh(self, sh_file: Path, target_dir: Path, item_idx: int):
-        cache_base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "Meganimus"
-        extract_root = cache_base / "gog_extract"
-        shutil.rmtree(extract_root, ignore_errors=True)
-        extract_root.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(sh_file, "r") as zf:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            extract_root = target_dir / "mtffge"
+            shutil.rmtree(extract_root, ignore_errors=True)
+            extract_root.mkdir(parents=True, exist_ok=True)
 
-        try:
-            with zipfile.ZipFile(sh_file, "r") as zf:
+            try:
                 members = zf.infolist()
                 total_bytes = max(sum(m.file_size for m in members), 1)
                 extracted_bytes = 0
@@ -2921,14 +2926,13 @@ class GogExtractWorker(QThread):
                                 last_percent = cur_percent
                                 self._emit_overall(item_idx, cur_percent / 100.0)
 
-            noarch = next((p for p in extract_root.rglob("noarch") if p.is_dir()), None)
-            if not noarch:
-                raise RuntimeError(f"'noarch' directory not found in {sh_file.name}")
+                noarch = next((p for p in extract_root.rglob("noarch") if p.is_dir()), None)
+                if not noarch:
+                    raise RuntimeError(f"'noarch' directory not found in {sh_file.name}")
 
-            target_dir.mkdir(parents=True, exist_ok=True)
-            self._move_contents(noarch, target_dir)
-        finally:
-            shutil.rmtree(cache_base, ignore_errors=True)
+                self._move_contents(noarch, target_dir)
+            finally:
+                shutil.rmtree(extract_root, ignore_errors=True)
 
         for script in target_dir.rglob("*.sh"):
             try:
@@ -2950,39 +2954,52 @@ class GogExtractWorker(QThread):
             pass
 
         target_dir.mkdir(parents=True, exist_ok=True)
-        proc = subprocess.Popen(
-            ["innoextract", "--gog", "--progress", "--output-dir", str(target_dir), str(exe_file)],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
-        )
-        self._current_proc = proc
-        output_lines = []
+        extract_root = target_dir / "mtffge"
+        shutil.rmtree(extract_root, ignore_errors=True)
+        extract_root.mkdir(parents=True, exist_ok=True)
+
         try:
-            assert proc.stdout is not None
-            for line in proc.stdout:
-                if self._is_cancelled:
-                    proc.terminate()
-                    break
-                output_lines.append(line)
-                m = re.search(r'(\d{1,3}(?:\.\d+)?)\s*%', line)
-                if m:
-                    self._emit_overall(item_idx, float(m.group(1)) / 100.0)
+            proc = subprocess.Popen(
+                ["innoextract", "--gog", "--progress", "--output-dir", str(extract_root), str(exe_file)],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"
+            )
+            self._current_proc = proc
+            output_lines = []
+            try:
+                assert proc.stdout is not None
+                for line in proc.stdout:
+                    if self._is_cancelled:
+                        proc.terminate()
+                        break
+                    output_lines.append(line)
+                    m = re.search(r'(\d{1,3}(?:\.\d+)?)\s*%', line)
+                    if m:
+                        self._emit_overall(item_idx, float(m.group(1)) / 100.0)
 
-            proc.wait()
+                proc.wait()
+            finally:
+                self._current_proc = None
+
+            if self._is_cancelled:
+                return
+
+            if proc.returncode != 0:
+                err_msg = "".join(output_lines[-5:]).strip()
+                raise RuntimeError(err_msg or f"innoextract exited with code {proc.returncode}")
+
+            for junk_dir in ("tmp", "__redist", "commonappdata"):
+                junk_path = extract_root / junk_dir
+                if junk_path.is_dir():
+                    shutil.rmtree(junk_path, ignore_errors=True)
+
+            app_dir = extract_root / "app"
+            if app_dir.is_dir():
+                self._move_contents(app_dir, target_dir)
+                shutil.rmtree(app_dir, ignore_errors=True)
+
+            self._move_contents(extract_root, target_dir)
         finally:
-            self._current_proc = None
-
-        if not self._is_cancelled and proc.returncode != 0:
-            err_msg = "".join(output_lines[-5:]).strip()
-            raise RuntimeError(err_msg or f"innoextract exited with code {proc.returncode}")
-
-        app_dir = target_dir / "app"
-        if app_dir.is_dir():
-            self._move_contents(app_dir, target_dir)
-
-        for junk_dir in ("app", "tmp", "__redist", "commonappdata"):
-            junk_path = target_dir / junk_dir
-            if junk_path.is_dir():
-                shutil.rmtree(junk_path, ignore_errors=True)
+            shutil.rmtree(extract_root, ignore_errors=True)
 
     def run(self):
         extracted_games, errors = [], []
