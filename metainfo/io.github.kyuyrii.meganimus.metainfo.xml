@@ -30,6 +30,13 @@
     </p>
   </description>
   <releases>
+    <release version="14.0" date="2026-12-16">
+      <description>
+        <ul>
+          <li>The option to choose the interface language has been removed.</li>
+        </ul>
+      </description>
+    </release>
     <release version="13.0" date="2026-12-16">
       <description>
         <ul>

@@ -3,7 +3,6 @@
 
 import sys
 import os
-import locale
 import tomllib
 import json
 import subprocess
@@ -26,7 +25,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "13.0" + __package_type__
+__version__ = "14.0" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_ID = "io.github.kyuyrii.meganimus"
@@ -95,20 +94,22 @@ def dump_toml(data: dict, file_obj) -> None:
 
     file_obj.write("\n".join(lines) + "\n")
 
-# Translation System
+# PySide6 Imports
 try:
-    locale.setlocale(locale.LC_ALL, '')
-    LANG, _ = locale.getlocale(locale.LC_CTYPE)
-except locale.Error:
-    LANG = 'en_US'
-
-if not LANG:
-    LANG = 'en_US'
+    from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QListWidget, QPushButton, QMessageBox, QToolBar, QDialog, QGridLayout, QLabel,
+    QLineEdit, QHBoxLayout, QFileDialog, QComboBox, QCheckBox, QListWidgetItem, QButtonGroup, QSplitter, QScrollArea,
+    QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QListView, QSpinBox, QTextEdit, QProgressDialog, QTabWidget, QProgressBar)
+    from PySide6.QtCore import Qt, QThread, Signal, QSize, QEvent, QTranslator, QLibraryInfo, QProcess, QLocale
+    from PySide6.QtGui import QAction, QIcon, QImageReader, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor
+    from PySide6.QtNetwork import QLocalServer, QLocalSocket
+    print("[Meganimus]: PySide6 loaded")
+except ImportError as e:
+    print(f"[Meganimus]: PySide6 failed to load: {e}")
+    sys.exit(1)
 
 # Loads translations from TOML files.
 def load_translations():
     toml_translations = {}
-    toml_languages = {}
 
     # Translation folders
     translation_dirs = [
@@ -138,21 +139,28 @@ def load_translations():
                     # Add to translations
                     toml_translations[lang_code] = lang_data
 
-                    # Adds to supported languages
                     lang_name = lang_data.get("language_name", lang_code)
-                    toml_languages[lang_name] = lang_code
-
                     print(f"[Meganimus]: Loaded translation: {lang_name} ({lang_code})")
 
                 except Exception as e:
                     print(f"[Meganimus]: Error loading translation {toml_file}: {e}")
 
-    return toml_translations, toml_languages
+    return toml_translations
+
+def resolve_language(translations: dict) -> str:
+    for ui_lang in QLocale.system().uiLanguages():
+        normalized = ui_lang.replace("-", "_")
+        if normalized in translations:
+            return normalized
+        base = normalized.split("_")[0].lower()
+        for code in translations:
+            if code.split("_")[0].lower() == base:
+                return code
+    return "en_US"
 
 # Load translations
-available_translations, available_languages = load_translations()
-if LANG not in available_translations:
-    LANG = 'en_US'
+available_translations = load_translations()
+LANG = resolve_language(available_translations)
 
 def tr(key, **kwargs):
     # Get the translated string from external translations
@@ -173,19 +181,6 @@ def tr(key, **kwargs):
 
     # If no translation found, return the key itself
     return key
-
-# PySide6 Imports
-try:
-    from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QListWidget, QPushButton, QMessageBox, QToolBar, QDialog, QGridLayout, QLabel,
-    QLineEdit, QHBoxLayout, QFileDialog, QComboBox, QCheckBox, QListWidgetItem, QButtonGroup, QSplitter, QScrollArea,
-    QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QListView, QSpinBox, QTextEdit, QProgressDialog, QTabWidget, QProgressBar)
-    from PySide6.QtCore import Qt, QThread, Signal, QSize, QEvent, QTranslator, QLibraryInfo, QProcess
-    from PySide6.QtGui import QAction, QIcon, QImageReader, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor
-    from PySide6.QtNetwork import QLocalServer, QLocalSocket
-    print("[Meganimus]: PySide6 loaded")
-except ImportError as e:
-    print(f"[Meganimus]: PySide6 failed to load: {e}")
-    sys.exit(1)
 
 ESSENCE_LOCALE_OPTIONS = [
     'English USA (en_US.UTF-8)',
@@ -280,7 +275,6 @@ def create_default_settings() -> dict:
     # Provides default settings for first-time creation.
     return {
         "design": {
-            "language": LANG if LANG else "en_US",
             "layout_mode": "classic",
             "icon_width_classic": 150,
             "icon_width_grid": 238,
@@ -376,12 +370,6 @@ def load_settings() -> dict:
             if key not in defaults[section]:
                 del data[section][key]
 
-    # Validate language
-    saved_lang = data["design"].get("language", "en_US")
-    if saved_lang not in available_translations:
-        data["design"]["language"] = "en_US"
-        save_settings(data)
-
     return data
 
 def save_settings(data: dict) -> None:
@@ -414,19 +402,6 @@ class SettingsDialog(QDialog):
         self.settings = load_settings()
         layout = QGridLayout(self)
 
-        # Language
-        lang_label = QLabel(tr("LANGUAGE"))
-        self.lang_combo = QComboBox()
-        self.lang_combo.addItems(available_languages.keys())
-        saved_lang = self.settings["design"].get("language", LANG)
-        lang_codes = list(available_languages.values())
-        if saved_lang in lang_codes:
-            self.lang_combo.setCurrentIndex(lang_codes.index(saved_lang))
-        else:
-            self.lang_combo.setCurrentIndex(0)
-        layout.addWidget(lang_label, 0, 0)
-        layout.addWidget(self.lang_combo, 0, 1)
-
         # View mode
         layout_mode_label = QLabel(tr("LAYOUT_MODE"))
         self.layout_mode_combo = QComboBox()
@@ -438,8 +413,8 @@ class SettingsDialog(QDialog):
         saved_layout_mode = self.settings["design"].get("layout_mode", "classic")
         index_map = {"classic": 0, "grid": 1, "list": 2}
         self.layout_mode_combo.setCurrentIndex(index_map.get(saved_layout_mode, 0))
-        layout.addWidget(layout_mode_label, 1, 0)
-        layout.addWidget(self.layout_mode_combo, 1, 1)
+        layout.addWidget(layout_mode_label, 0, 0)
+        layout.addWidget(self.layout_mode_combo, 0, 1)
 
         defaults_design = create_default_settings()["design"]
 
@@ -450,8 +425,8 @@ class SettingsDialog(QDialog):
         self.classic_width_input.setKeyboardTracking(False)
         self.classic_width_input.setValue(self.settings["design"].get("icon_width_classic", defaults_design["icon_width_classic"]))
         self.classic_width_input.valueChanged.connect(self.save_icon_width_classic)
-        layout.addWidget(classic_label, 2, 0)
-        layout.addWidget(self.classic_width_input, 2, 1)
+        layout.addWidget(classic_label, 1, 0)
+        layout.addWidget(self.classic_width_input, 1, 1)
 
         # Icon width grid
         grid_label = QLabel(tr("ICON_WIDTH_GRID"))
@@ -460,19 +435,19 @@ class SettingsDialog(QDialog):
         self.grid_width_input.setKeyboardTracking(False)
         self.grid_width_input.setValue(self.settings["design"].get("icon_width_grid", defaults_design["icon_width_grid"]))
         self.grid_width_input.valueChanged.connect(self.save_icon_width_grid)
-        layout.addWidget(grid_label, 3, 0)
-        layout.addWidget(self.grid_width_input, 3, 1)
+        layout.addWidget(grid_label, 2, 0)
+        layout.addWidget(self.grid_width_input, 2, 1)
 
         # SGDB API Key
         self.api_input = QLineEdit()
         self.api_input.setText(self.settings["other"].get("sgdb_apikey", ""))
         api_label = QLabel(tr("SGDB_API_KEY_LABEL"))
-        layout.addWidget(api_label, 4, 0)
-        layout.addWidget(self.api_input, 4, 1)
+        layout.addWidget(api_label, 3, 0)
+        layout.addWidget(self.api_input, 3, 1)
 
         # Creates the QTabWidget for the executors
         tabs = QTabWidget()
-        layout.addWidget(tabs, 5, 0, 1, 2)
+        layout.addWidget(tabs, 4, 0, 1, 2)
 
         # Default commands for Snap and Flatpak
         default_commands = {
@@ -585,7 +560,7 @@ class SettingsDialog(QDialog):
         # Save Button
         save_btn = QPushButton(tr("SAVE_BUTTON"))
         save_btn.clicked.connect(self.save_and_close)
-        layout.addWidget(save_btn, 6, 1, alignment=Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(save_btn, 5, 1, alignment=Qt.AlignmentFlag.AlignRight)
 
     def open_executor_origin(self, executor_name):
         urls = {
@@ -653,10 +628,6 @@ class SettingsDialog(QDialog):
                 widgets["path_input"].setText(get_host_path(path))
 
     def save_and_close(self):
-        selected_index = self.lang_combo.currentIndex()
-        lang_values = list(available_languages.values())
-        if 0 <= selected_index < len(lang_values):
-            self.settings["design"]["language"] = lang_values[selected_index]
         self.settings["design"]["layout_mode"] = ["classic", "grid", "list"][self.layout_mode_combo.currentIndex()]
         self.settings["other"]["sgdb_apikey"] = self.api_input.text().strip()
 
@@ -4209,13 +4180,12 @@ class SgdbAutoTransferWorker(QThread):
 if __name__ == "__main__":
     # Loads settings
     settings = load_settings()
-    LANG = settings["design"].get("language", LANG)
     app = QApplication(sys.argv)
 
     # Load Qt translation
     translator = QTranslator()
     translations_path = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
-    if translator.load(f"qt_{LANG}", translations_path):
+    if translator.load(QLocale(LANG), "qt", "_", translations_path):
         app.installTranslator(translator)
 
     # The application ID is needed so that Wayland can find the icon.
