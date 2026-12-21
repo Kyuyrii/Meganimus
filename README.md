@@ -10,10 +10,10 @@
 
 <h1 align="center">
 <a href="https://snapcraft.io/meganimus">
-    <img width='180' alt="Get it from the Snap Store" src=https://snapcraft.io/en/dark/install.svg />
+    <img width='180' alt="Get it from the Snap Store" src="https://snapcraft.io/en/dark/install.svg" />
   </a>
-<a href='https://flathub.org/apps/io.github.kyuyrii.meganimus'>
-    <img width='168' alt='Get it on Flathub' src='https://flathub.org/api/badge?locale=en'/>
+<a href="https://flathub.org/apps/io.github.kyuyrii.meganimus">
+    <img width='168' alt='Get it on Flathub' src="https://flathub.org/api/badge?locale=en"/>
   </a>
 </h1>
 
@@ -92,6 +92,14 @@ The default `PREFIX=` is `$HOME/.local`
 To install, use the `make` command.
 
 To uninstall, use `make uninstall`.
+
+## About Wine
+Games run via Wine may require GStreamer packages that are not installed by default.
+
+If you are not using a Snap or Flatpak version, it is a good precaution to install the packages equivalent to those found in Ubuntu 26.04:
+```
+gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-extra gstreamer1.0-plugins-ugly gstreamer1.0-libav gstreamer1.0-vaapi gstreamer1.0-gl libgstreamer1.0-0 libgstreamer-gl1.0-0 libgstreamer-plugins-base1.0-0 libgstreamer-plugins-bad1.0-0 libgstreamer-plugins-extra1.0-0 libsdl2-classic libsdl2-2.0-0 libsdl3-0
+```
 
 ## About other things
 The arts and icons are sourced from SteamGridDB. An API key must be added to the Meganimus settings.
