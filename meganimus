@@ -25,7 +25,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "15.0" + __package_type__
+__version__ = "15.1" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_NAME = "Meganimus"
@@ -331,6 +331,8 @@ def create_default_settings() -> dict:
         },
         "other": {
             "sgdb_apikey": "",
+            "proton_variant": "UMU-Proton",
+            "umu_runtime_update": True,
         },
     }
 
@@ -521,9 +523,24 @@ class SettingsDialog(IgnoreEnterDialog):
         layout.addWidget(api_label, 3, 0)
         layout.addWidget(self.api_input, 3, 1)
 
+        # Proton Variant
+        proton_variant_label = QLabel(tr("PROTON_VARIANT"))
+        self.proton_variant_combo = QComboBox()
+        self.proton_variant_combo.addItems(["UMU-Proton", "GE-Proton"])
+        saved_proton_variant = self.settings["other"].get("proton_variant", "UMU-Proton")
+        variant_index = self.proton_variant_combo.findText(saved_proton_variant)
+        self.proton_variant_combo.setCurrentIndex(variant_index if variant_index != -1 else 0)
+        layout.addWidget(proton_variant_label, 4, 0)
+        layout.addWidget(self.proton_variant_combo, 4, 1)
+
+        # Umu runtime update
+        self.umu_runtime_update_checkbox = QCheckBox(tr("UMU_RUNTIME_UPDATE"))
+        self.umu_runtime_update_checkbox.setChecked(self.settings["other"].get("umu_runtime_update", True))
+        layout.addWidget(self.umu_runtime_update_checkbox, 5, 0, 1, 2)
+
         # Creates the QTabWidget for the executors
         tabs = QTabWidget()
-        layout.addWidget(tabs, 4, 0, 1, 2)
+        layout.addWidget(tabs, 6, 0, 1, 2)
 
         # Default commands for Snap and Flatpak
         default_commands = {
@@ -636,7 +653,7 @@ class SettingsDialog(IgnoreEnterDialog):
         # Save Button
         save_btn = QPushButton(tr("SAVE_BUTTON"))
         save_btn.clicked.connect(self.save_and_close)
-        layout.addWidget(save_btn, 5, 1, alignment=Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(save_btn, 7, 1, alignment=Qt.AlignmentFlag.AlignRight)
 
     def open_executor_origin(self, executor_name):
         urls = {
@@ -701,6 +718,8 @@ class SettingsDialog(IgnoreEnterDialog):
     def save_and_close(self):
         self.settings["design"]["layout_mode"] = ["classic", "grid", "list"][self.layout_mode_combo.currentIndex()]
         self.settings["other"]["sgdb_apikey"] = self.api_input.text().strip()
+        self.settings["other"]["proton_variant"] = self.proton_variant_combo.currentText()
+        self.settings["other"]["umu_runtime_update"] = self.umu_runtime_update_checkbox.isChecked()
 
         # Save all executors
         for executor_name, widgets in self.executor_widgets.items():
@@ -2605,6 +2624,11 @@ class ShortcutManager(IgnoreEnterDialog):
         env_list = []
         if wineprefix and not wine_flatpak:
             env_list.append(f'WINEPREFIX="{wineprefix}"')
+        if executor == "UMU":
+            if settings["other"].get("proton_variant", "UMU-Proton") == "GE-Proton":
+                env_list.append('PROTONPATH="GE-Proton"')
+            if settings["other"].get("umu_runtime_update", True) is False:
+                env_list.append("UMU_RUNTIME_UPDATE=0")
 
         # Add locale variables if language is set
         if language:
