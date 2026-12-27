@@ -9,7 +9,7 @@
     <name>Kyuyrii</name>
   </developer>
   <name>Meganimus</name>
-  <summary>A game shortcut creator.</summary>
+  <summary>A game shortcut creator</summary>
 
   <recommends>
     <control>keyboard</control>
@@ -30,6 +30,13 @@
     </p>
   </description>
   <releases>
+    <release version="15.3" date="2026-12-27">
+      <description>
+        <ul>
+          <li>Some adjustments to the interface.</li>
+        </ul>
+      </description>
+    </release>
     <release version="15.2" date="2026-12-25">
       <description>
         <ul>
@@ -118,7 +125,7 @@
   </branding>
   <screenshots>
     <screenshot type="default">
-      <image width="1568" height="900">https://raw.githubusercontent.com/Kyuyrii/Meganimus/c2043c841c3dfae9ac9cfa82e7bf667999d6a36b/metainfo/meganimus_lubuntu.png</image>
+      <image width="1568" height="900">https://raw.githubusercontent.com/Kyuyrii/Meganimus/77472d27594ef3821ab406fe4df484d3784ca899/metainfo/meganimus_lubuntu.png</image>
       <caption>Meganimus on Lubuntu</caption>
     </screenshot>
   </screenshots>
