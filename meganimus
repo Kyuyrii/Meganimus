@@ -25,7 +25,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "15.3" + __package_type__
+__version__ = "15.4" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_NAME = "Meganimus"
@@ -277,8 +277,8 @@ def create_default_settings() -> dict:
     return {
         "design": {
             "layout_mode": "classic",
-            "icon_width_classic": 100,
-            "icon_width_grid": 212,
+            "icon_width_classic": 146,
+            "icon_width_grid": 146,
             "search_bar_visible": False,
             "executor_filter_index": 0,
         },
@@ -3810,11 +3810,6 @@ class Meganimus(QMainWindow):
         item = QListWidgetItem()
         item.setText(essence_name)
         item.setData(Qt.ItemDataRole.UserRole + 1, executor_name)
-
-        # Bold
-        font = item.font()
-        font.setBold(True)
-        item.setFont(font)
 
         if layout_mode != "list":
             icon = None

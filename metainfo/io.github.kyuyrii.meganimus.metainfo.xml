@@ -30,6 +30,13 @@
     </p>
   </description>
   <releases>
+    <release version="15.4" date="2026-12-28">
+      <description>
+        <ul>
+          <li>Removed the use of bold fonts in the list of essences.</li>
+        </ul>
+      </description>
+    </release>
     <release version="15.3" date="2026-12-27">
       <description>
         <ul>
@@ -125,7 +132,7 @@
   </branding>
   <screenshots>
     <screenshot type="default">
-      <image width="1568" height="900">https://raw.githubusercontent.com/Kyuyrii/Meganimus/77472d27594ef3821ab406fe4df484d3784ca899/metainfo/meganimus_lubuntu.png</image>
+      <image width="1568" height="900">https://raw.githubusercontent.com/Kyuyrii/Meganimus/91028de9208dadcf48e67d699bb2ebb41a3df20c/metainfo/meganimus_lubuntu.png</image>
       <caption>Meganimus on Lubuntu</caption>
     </screenshot>
   </screenshots>
