@@ -25,7 +25,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "15.4" + __package_type__
+__version__ = "15.5" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_NAME = "Meganimus"
@@ -3954,7 +3954,6 @@ class Meganimus(QMainWindow):
                         shutil.copy2(icon_cache_path, dest_icon)
                         essence_toml["gui_path"] = str(dest_icon)
                         copied_icon = True
-                        icon_cache_path.unlink()
                     except Exception:
                         copied_icon = False
 
