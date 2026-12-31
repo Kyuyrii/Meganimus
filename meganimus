@@ -25,7 +25,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "15.5" + __package_type__
+__version__ = "15.6" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_NAME = "Meganimus"
@@ -279,8 +279,6 @@ def create_default_settings() -> dict:
             "layout_mode": "classic",
             "icon_width_classic": 146,
             "icon_width_grid": 146,
-            "search_bar_visible": False,
-            "executor_filter_index": 0,
         },
         "window": {
             "isMaximized": False,
@@ -3424,16 +3422,9 @@ class Meganimus(QMainWindow):
 
         self.load_essences()
 
-        # Visibility based on Meganimus settings
-        visible = settings["design"].get("search_bar_visible", False)
-        self.search_widget.setVisible(visible)
-        self.search_action.setChecked(visible)
-
-        saved_filter_index = settings["design"].get("executor_filter_index", 0)
-        if visible and 0 <= saved_filter_index < self.executor_filter.count():
-            self.executor_filter.setCurrentIndex(saved_filter_index)
-        else:
-            self.executor_filter.setCurrentIndex(0)
+        self.search_widget.setVisible(False)
+        self.search_action.setChecked(False)
+        self.executor_filter.setCurrentIndex(0)
 
         if settings["window"].get("isFullScreen", False):
             self.showFullScreen()
@@ -3599,8 +3590,6 @@ class Meganimus(QMainWindow):
 
     def closeEvent(self, event):
         settings = load_settings()
-        settings["design"]["search_bar_visible"] = self.search_bar.isVisible()
-        settings["design"]["executor_filter_index"] = self.executor_filter.currentIndex()
         settings["window"]["windowSize"] = [self.size().width(), self.size().height()]
         settings["window"]["isMaximized"] = self.isMaximized()
         settings["window"]["isFullScreen"] = self.isFullScreen()
