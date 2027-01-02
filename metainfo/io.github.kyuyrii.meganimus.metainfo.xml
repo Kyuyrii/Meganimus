@@ -30,6 +30,13 @@
     </p>
   </description>
   <releases>
+    <release version="16.0" date="2027-01-02">
+      <description>
+        <ul>
+          <li>Part of the code now uses QStandardPaths.</li>
+        </ul>
+      </description>
+    </release>
     <release version="15.6" date="2026-12-30">
       <description>
         <ul>

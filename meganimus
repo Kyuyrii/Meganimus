@@ -16,6 +16,18 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+# PySide6 Imports
+try:
+    from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QListWidget, QPushButton, QMessageBox, QToolBar, QDialog, QGridLayout, QLabel,
+    QLineEdit, QHBoxLayout, QFileDialog, QComboBox, QCheckBox, QListWidgetItem, QButtonGroup, QProxyStyle, QStyle, QSplitter, QScrollArea,
+    QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QListView, QSpinBox, QTextEdit, QTabWidget, QProgressBar)
+    from PySide6.QtCore import Qt, QThread, Signal, QSize, QEvent, QTranslator, QLibraryInfo, QProcess, QLocale, QStandardPaths
+    from PySide6.QtGui import QAction, QIcon, QImageReader, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor
+    from PySide6.QtNetwork import QLocalServer, QLocalSocket
+except ImportError as e:
+    print(f"[Meganimus]: PySide6 failed to load: {e}")
+    sys.exit(1)
+
 if os.environ.get("SNAP"):
     __package_type__ = " [Snap]"
 elif os.environ.get("container") == "flatpak":
@@ -25,7 +37,7 @@ elif os.environ.get("APPIMAGE"):
 else:
     __package_type__ = ""
 
-__version__ = "15.6" + __package_type__
+__version__ = "16.0" + __package_type__
 __creator__ = "<a href='https://github.com/Kyuyrii'>Kyuyrii</a>"
 
 APP_NAME = "Meganimus"
@@ -34,23 +46,17 @@ APP_ID = "io.github.kyuyrii.meganimus"
 custom_meganimus_home = os.environ.get("MEGANIMUS_HOME_DIR", "").strip()
 if custom_meganimus_home:
     meganimus_home_dir = Path(custom_meganimus_home).expanduser().resolve()
-
 elif os.environ.get("SNAP"):
     home_connected = subprocess.run(["snapctl", "is-connected", "home"]).returncode == 0
-
-    if home_connected:
-        meganimus_home_dir = Path(os.environ["SNAP_REAL_HOME"])
-    else:
-        meganimus_home_dir = Path(os.environ["SNAP_USER_COMMON"])
-
+    meganimus_home_dir = Path(os.environ["SNAP_REAL_HOME"]) if home_connected else Path(os.environ["SNAP_USER_COMMON"])
 else:
-    meganimus_home_dir = Path.home()
+    meganimus_home_dir = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.HomeLocation))
 
 if os.environ.get("container") == "flatpak" and not custom_meganimus_home:
-    meganimus_dir = Path(os.environ["XDG_DATA_HOME"]) / "Meganimus"
-    meganimus_settings_file = Path(os.environ["XDG_CONFIG_HOME"]) / "Meganimus" / "config" / "meganimus-settings.toml"
+    meganimus_dir = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericDataLocation)) / APP_NAME
+    meganimus_settings_file = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.ConfigLocation)) / APP_NAME / "config" / "meganimus-settings.toml"
 else:
-    meganimus_dir = meganimus_home_dir / "App" / "Meganimus"
+    meganimus_dir = meganimus_home_dir / "App" / APP_NAME
     meganimus_settings_file = meganimus_dir / "config" / "meganimus-settings.toml"
 
 meganimus_gui_dir = meganimus_dir / "gui"
@@ -95,19 +101,6 @@ def dump_toml(data: dict, file_obj) -> None:
 
     file_obj.write("\n".join(lines) + "\n")
 
-# PySide6 Imports
-try:
-    from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout, QListWidget, QPushButton, QMessageBox, QToolBar, QDialog, QGridLayout, QLabel,
-    QLineEdit, QHBoxLayout, QFileDialog, QComboBox, QCheckBox, QListWidgetItem, QButtonGroup, QProxyStyle, QStyle, QSplitter, QScrollArea,
-    QRadioButton, QAbstractItemView, QTreeWidget, QTreeWidgetItem, QListView, QSpinBox, QTextEdit, QTabWidget, QProgressBar)
-    from PySide6.QtCore import Qt, QThread, Signal, QSize, QEvent, QTranslator, QLibraryInfo, QProcess, QLocale
-    from PySide6.QtGui import QAction, QIcon, QImageReader, QPixmap, QPalette, QColor, QTextCharFormat, QTextCursor
-    from PySide6.QtNetwork import QLocalServer, QLocalSocket
-    print("[Meganimus]: PySide6 loaded")
-except ImportError as e:
-    print(f"[Meganimus]: PySide6 failed to load: {e}")
-    sys.exit(1)
-
 # Loads translations from TOML files.
 def load_translations():
     toml_translations = {}
@@ -116,16 +109,12 @@ def load_translations():
     translation_dirs = [
         meganimus_dir / "translation",
         Path(sys.argv[0]).resolve().parent / "translation",
-        Path(sys.argv[0]).resolve().parent.parent / "share" / "Meganimus" / "translation",
+        Path(sys.argv[0]).resolve().parent.parent / "share" / APP_NAME / "translation",
+        *(
+            Path(loc) / APP_NAME / "translation"
+            for loc in QStandardPaths.standardLocations(QStandardPaths.StandardLocation.GenericDataLocation)
+        ),
     ]
-
-    if "XDG_DATA_DIRS" in os.environ:
-        for path in os.environ["XDG_DATA_DIRS"].split(":"):
-            if path:
-                translation_dirs.append(Path(path) / "Meganimus" / "translation")
-    else:
-        translation_dirs.append(Path("/usr/share/Meganimus/translation"))
-        translation_dirs.append(Path("/usr/local/share/Meganimus/translation"))
 
     for translation_folder in translation_dirs:
         if translation_folder.exists():
@@ -2448,22 +2437,7 @@ class ShortcutManager(IgnoreEnterDialog):
         return info
 
     def get_default_desktop_dir(self):
-        # Get default desktop directory from XDG user dirs.
-        desktop_dir = meganimus_home_dir / "Desktop"
-        user_dirs_file = meganimus_home_dir / ".config" / "user-dirs.dirs"
-        if user_dirs_file.exists():
-            try:
-                with open(user_dirs_file, encoding="utf-8") as f:
-                    for line in f:
-                        line = line.strip()
-                        if line.startswith("XDG_DESKTOP_DIR"):
-                            path = line.split("=", 1)[1].strip().strip('"')
-                            path = path.replace("$HOME", str(meganimus_home_dir))
-                            desktop_dir = Path(path)
-                            break
-            except Exception:
-                pass
-        return str(desktop_dir)
+        return QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation)
 
     def save_shortcut_manager_info(self):
         # Save directories to TOML settings.
@@ -3901,7 +3875,7 @@ class Meganimus(QMainWindow):
 
         progress_dialog.show()
 
-        cache_base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "Meganimus"
+        cache_base = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation))
         icons_tmp_dir = cache_base / "sgdb_icons"
         icons_tmp_dir.mkdir(parents=True, exist_ok=True)
 
